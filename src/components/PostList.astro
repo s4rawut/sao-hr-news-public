@@ -1,4 +1,5 @@
 ---
+import { docStatus } from "../utils/doc-status";
 import { postDate, showNewBadge } from "../utils/post-date";
 import { getTaxonomyTermsWithCacheHint, getTermsForEntries, type ContentEntry } from "../lib/cms";
 import { getSiteInfo } from "../utils/site-info";
@@ -65,7 +66,12 @@ const { new_badge_days } = await getSiteInfo();
 									</span>
 									<span class="item-title" {...post.edit.title}>{post.data.title}</span>
 								</span>
-								{showNewBadge(post, new_badge_days, now) && <span class="badge-new">ใหม่</span>}
+								{(docStatus(post.data.doc_status) || showNewBadge(post, new_badge_days, now)) && (
+									<span class="item-badges">
+										{docStatus(post.data.doc_status) && <span class={`badge-status is-${docStatus(post.data.doc_status)!.tone}`}>{docStatus(post.data.doc_status)!.label}</span>}
+										{showNewBadge(post, new_badge_days, now) && <span class="badge-new">ใหม่</span>}
+									</span>
+								)}
 							</a>
 						</li>
 					))}

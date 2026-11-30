@@ -5,6 +5,8 @@ import { postDate } from "../../utils/post-date";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import {
 	getEmDashEntry,
+	getEmDashReferences,
+	getEmDashReferencedBy,
 	getSeoMeta,
 	decodeSlug,
 	getSiteSettings,
@@ -16,6 +18,8 @@ import { resolveStarterSiteIdentity } from "../../utils/site-identity";
 import { formatThaiLong } from "../../utils/thai-date";
 import Icon from "../../components/Icon.astro";
 import { mediaUrl } from "../../utils/site-info";
+import { docStatus } from "../../utils/doc-status";
+import { pageTotals } from "../../lib/stats";
 
 const slug = decodeSlug(Astro.params.slug);
 
@@ -43,27 +47,37 @@ const seo = getSeoMeta(post, {
 const tags = post.data.terms?.tag ?? [];
 const categories = post.data.terms?.category ?? [];
 
-// The page shows only the title, date and categories, then the post's documents (PDF files and
-// images from its content) as cards. Each opens in the preview window first; download is inside it.
+// The page shows the title, date and categories, then the text of "Content" (with its pictures in
+// place), then the post's documents as cards: the attachment fields and the files inserted in the
+// content. Each card opens in the preview window first; download is inside it.
 type Block = { _type?: string; url?: string; filename?: string; asset?: { url?: string; meta?: Record<string, unknown> }; alt?: string };
 const blocks = (Array.isArray(post.data.content) ? post.data.content : []) as Block[];
 type Doc = { name: string; kind: string; label: string; view: string; download: string; filename: string; external?: boolean };
 // "ไฟล์แนบ" and "ลิงก์ไฟล์ / ลิงก์ภายนอก" fields come first
 const fieldDocs: Doc[] = [];
-const att = post.data.attachment as { filename?: string; mimeType?: string; meta?: Record<string, unknown> } | undefined;
-const attUrl = mediaUrl(att as never);
-if (att && attUrl) {
+type FileValue = { filename?: string; mimeType?: string; meta?: Record<string, unknown> };
+const fileDoc = (att: FileValue | null | undefined, displayName?: string): Doc | null => {
+	const attUrl = att ? mediaUrl(att as never) : undefined;
+	if (!att || !attUrl) return null;
 	const filename = att.filename ?? (typeof att.meta?.storageKey === "string" ? att.meta.storageKey : "ไฟล์แนบ");
 	const key = typeof att.meta?.storageKey === "string" ? att.meta.storageKey : "";
 	const isPdf = att.mimeType === "application/pdf" || /\.pdf$/i.test(filename);
-	fieldDocs.push({
-		name: filename.replace(/\.[^.]+$/, ""),
+	return {
+		name: displayName?.trim() || filename.replace(/\.[^.]+$/, ""),
 		kind: isPdf ? "pdf" : "file",
 		label: isPdf ? "PDF" : (filename.split(".").pop()?.toUpperCase() ?? "ไฟล์"),
 		view: isPdf && key ? `/files/pdf/${encodeURIComponent(key)}?name=${encodeURIComponent(filename)}` : attUrl,
 		download: attUrl,
 		filename,
-	});
+	};
+};
+const mainDoc = fileDoc(post.data.attachment as FileValue | undefined);
+if (mainDoc) fieldDocs.push(mainDoc);
+// "ไฟล์แนบเพิ่มเติม": any number of files, in the order set in admin
+const extra = (Array.isArray(post.data.attachments) ? post.data.attachments : []) as { file?: FileValue | null; name?: string }[];
+for (const item of extra) {
+	const d = fileDoc(item?.file, item?.name);
+	if (d) fieldDocs.push(d);
 }
 const attLink = siteLink(post.data.attachment_link as string | undefined);
 if (attLink) {
@@ -83,12 +97,27 @@ const contentDocs: Doc[] = blocks.flatMap((b) => {
 			filename: b.filename ?? key,
 		}];
 	}
-	if (b._type === "image" && b.asset?.url) {
-		return [{ name: b.alt || post.data.title, kind: "image", label: "รูปภาพ", view: b.asset.url, download: b.asset.url, filename: b.asset.url.split("/").pop() ?? "" }];
-	}
 	return [];
 });
 const docs = [...fieldDocs, ...contentDocs];
+// "ผู้รับผิดชอบข่าว / ผู้ประสานงาน" and "เบอร์โทรผู้รับผิดชอบ": shown after the category chip
+const contactName = String(post.data.contact_name ?? "").trim();
+const contactPhone = String(post.data.contact_phone ?? "").trim();
+// "สถานะเอกสาร" (ใช้งาน / ยกเลิก): a badge at the top right of the page
+const status = docStatus(post.data.doc_status);
+// "ยกเลิกโดย" picked on this post, and the posts that picked this one (so this one cancels / replaces them),
+// plus the free-text "รายละเอียดสถานะ": a box above the content, only when one of them is set
+const [{ entries: cancelledBy }, { entries: replaces }] = await Promise.all([
+	getEmDashReferences("posts", post.data.id, "cancelled_by"),
+	getEmDashReferencedBy("posts", post.data.id, "cancelled_by"),
+]);
+const statusNote = String(post.data.status_note ?? "").trim();
+// "เข้าชม … คน": people who opened this page (one per person per day), from the page-view statistics
+const seen = pageTotals(`/posts/${post.id}`);
+const hasRelations = cancelledBy.length > 0 || replaces.length > 0 || statusNote !== "";
+// text and pictures of "Content"; inserted files are left out here because they are cards below
+const textBlocks = blocks.filter((b) => b._type !== "file");
+const hasText = textBlocks.some((b) => b._type === "image" || (b._type === "block" && JSON.stringify((b as { children?: unknown }).children ?? []).match(/"text":"[^"]*\S/)));
 ---
 
 <Base
@@ -106,11 +135,13 @@ const docs = [...fieldDocs, ...contentDocs];
 			{ label: post.data.title },
 		]}
 	/>
-	<article class="card prose">
+	<article class="card prose post-article">
+		{status && !post.data.featured_image && <span class={`badge-status is-${status.tone} post-status`} title="สถานะเอกสาร">{status.label}</span>}
 		{
 			post.data.featured_image && (
 				<div class="post-banner" {...post.edit.featured_image}>
 					<Image image={post.data.featured_image} />
+					{status && <span class={`badge-status is-${status.tone} post-status`} title="สถานะเอกสาร">{status.label}</span>}
 				</div>
 			)
 		}
@@ -118,27 +149,76 @@ const docs = [...fieldDocs, ...contentDocs];
 		<h1 {...post.edit.title}>{post.data.title}</h1>
 
 		{
-			postDate(post) && (
-				<time class="item-meta" datetime={postDate(post)!.toISOString()}>
-					{formatThaiLong(postDate(post)!)}
-				</time>
+			(postDate(post) || seen.visitors > 0) && (
+				<div class="post-meta-line item-meta">
+					{postDate(post) && (
+						<time datetime={postDate(post)!.toISOString()}>{formatThaiLong(postDate(post)!)}</time>
+					)}
+					<span class="post-views" title={`เปิดดูทั้งหมด ${seen.views.toLocaleString("th-TH")} ครั้ง`}>
+						<Icon name="eye" size={14} /> เข้าชม {seen.visitors.toLocaleString("th-TH")} คน
+					</span>
+				</div>
 			)
 		}
 
 		<div class="post-copy"><CopyLink /></div>
 
 		{
-			categories.length > 0 && (
+			(categories.length > 0 || contactName || contactPhone) && (
 				<div class="post-terms">
 					{categories.map((c) => (
 						<a href={`/category/${c.slug}`} class="chip">{c.label}</a>
 					))}
+					{contactName && (
+						<span class="post-contact-name" title="ผู้รับผิดชอบ / ผู้ประสานงาน"><Icon name="user" size={15} /> {contactName}</span>
+					)}
+					{contactPhone && (
+						<a class="post-contact-phone" href={`tel:${contactPhone.replace(/ต่อ.*$/, "").replace(/[^0-9+]/g, "")}`} title="เบอร์โทรผู้รับผิดชอบ">
+							<Icon name="phone" size={15} /> โทร {contactPhone}
+						</a>
+					)}
 				</div>
 			)
 		}
 
 		{
-			docs.length > 0 ? (
+			hasRelations && (
+				<section class="post-rel" aria-label="ความเกี่ยวข้องของเอกสาร">
+					{cancelledBy.length > 0 && (
+						<div class="post-rel-row is-cancelled">
+							<span class="post-rel-label">ยกเลิกโดย</span>
+							<ul>
+								{cancelledBy.map((d) => (
+									<li>
+										<a href={`/posts/${d.id}`}>{d.data.title}</a>
+										{postDate(d) && <span class="post-rel-date">{formatThaiLong(postDate(d)!)}</span>}
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+					{replaces.length > 0 && (
+						<div class="post-rel-row is-replaces">
+							<span class="post-rel-label">ฉบับนี้ยกเลิก / ใช้แทน</span>
+							<ul>
+								{replaces.map((d) => (
+									<li>
+										<a href={`/posts/${d.id}`}>{d.data.title}</a>
+										{postDate(d) && <span class="post-rel-date">{formatThaiLong(postDate(d)!)}</span>}
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+					{statusNote && <p class="post-rel-note">{statusNote}</p>}
+				</section>
+			)
+		}
+
+		{hasText && <div class="post-content" {...post.edit.content}><PortableText value={textBlocks} /></div>}
+
+		{
+			docs.length > 0 && (
 				<ul class="post-docs">
 					{docs.map((d) => (
 						<li>
@@ -169,8 +249,6 @@ const docs = [...fieldDocs, ...contentDocs];
 						</li>
 					))}
 				</ul>
-			) : (
-				<PortableText value={post.data.content} />
 			)
 		}
 
@@ -200,6 +278,16 @@ const docs = [...fieldDocs, ...contentDocs];
 		height: auto;
 	}
 
+	.post-content {
+		margin-top: 20px;
+		line-height: 1.85;
+		overflow-wrap: anywhere;
+	}
+	.post-content :global(img) {
+		max-width: 100%;
+		height: auto;
+		border-radius: 10px;
+	}
 	.post-docs {
 		list-style: none;
 		margin: 24px 0 0;
@@ -269,45 +357,142 @@ const docs = [...fieldDocs, ...contentDocs];
 		}
 	}
 
-	.post-contact {
-		margin-top: 28px;
-		padding: 16px 20px;
-		border: 1px solid var(--color-border);
-		border-left: 4px solid var(--color-primary);
-		border-radius: var(--radius-sm);
-		background: var(--color-primary-soft);
+	.post-article {
+		position: relative;
 	}
-
-	.post-contact-title {
-		margin: 0 0 8px;
-		font-size: 0.95rem;
-		font-weight: 700;
-		color: var(--color-primary);
+	.post-banner {
+		position: relative;
 	}
-
-	.post-contact-body {
+	/* "สถานะเอกสาร": a solid pill at the top right of the banner, or of the page when there is no banner */
+	.post-status {
+		position: absolute;
+		top: 16px;
+		right: 16px;
+		z-index: 1;
+		font-size: 0.9rem;
+		padding: 8px 16px;
+		color: #fff;
+		box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+	}
+	.post-status.is-active {
+		background: #13804a;
+		color: #fff;
+	}
+	.post-status.is-cancelled {
+		background: #c62828;
+		color: #fff;
+	}
+	.post-status.is-other {
+		background: #5f7480;
+	}
+	.post-article > .post-status {
+		top: 24px;
+		right: 24px;
+	}
+	/* keep the title clear of the badge when it sits on the page itself */
+	.post-article > .post-status ~ h1 {
+		padding-right: 110px;
+	}
+	.post-terms {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px 18px;
+		gap: 6px 14px;
 	}
-
+	.post-contact-name,
+	.post-contact-phone {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		font-size: 0.85rem;
+		color: var(--color-muted);
+	}
 	.post-contact-name {
 		font-weight: 600;
 		color: var(--color-text);
 	}
-
 	.post-contact-phone {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
 		font-weight: 700;
 		color: var(--color-primary);
 		text-decoration: none;
 		font-variant-numeric: tabular-nums;
 	}
-
 	.post-contact-phone:hover {
 		text-decoration: underline;
+	}
+	/* ยกเลิกโดย / ฉบับนี้ยกเลิก-ใช้แทน / รายละเอียดสถานะ */
+	.post-rel {
+		margin-top: 18px;
+		display: grid;
+		gap: 10px;
+	}
+	.post-rel-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 14px;
+		align-items: baseline;
+		padding: 12px 16px;
+		border-radius: 12px;
+		border-left: 4px solid;
+	}
+	.post-rel-row.is-cancelled {
+		background: #fdecec;
+		border-color: #c62828;
+	}
+	.post-rel-row.is-replaces {
+		background: #e3f4ea;
+		border-color: #13804a;
+	}
+	.post-rel-label {
+		flex-shrink: 0;
+		font-weight: 700;
+		font-size: 0.9rem;
+	}
+	.is-cancelled .post-rel-label {
+		color: #c62828;
+	}
+	.is-replaces .post-rel-label {
+		color: #13804a;
+	}
+	.post-rel-row ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 4px;
+		min-width: 0;
+		flex: 1;
+	}
+	.post-rel-row a {
+		font-weight: 600;
+		color: var(--color-text);
+	}
+	.post-rel-row a:hover {
+		color: var(--color-primary);
+	}
+	.post-rel-date {
+		margin-left: 8px;
+		font-size: 0.8rem;
+		color: var(--color-muted);
+	}
+	.post-rel-note {
+		margin: 0;
+		padding: 12px 16px;
+		border-radius: 12px;
+		background: #f4f6f7;
+		border-left: 4px solid #5f7480;
+		white-space: pre-line;
+		font-size: 0.92rem;
+	}
+	.post-meta-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 14px;
+	}
+	.post-views {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
 	}
 </style>

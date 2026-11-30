@@ -63,7 +63,7 @@ const taxonomies = taxonomiesFor(def.slug).map((t) => ({ ...t, terms: getTaxonom
 const tcol = titleColumn(def);
 const title = isNew ? `เพิ่ม${collectionLabel(def)}` : String(entry.values[tcol] || row?.slug || "แก้ไข");
 const status = (row?.status as string) ?? "draft";
-const PUBLIC_URL: Record<string, string> = { posts: "/posts/{slug}", pages: "/{slug}", performance: "/performance/{slug}" };
+const PUBLIC_URL: Record<string, string> = { posts: "/posts/{slug}", pages: "/{slug}" };
 const pattern = def.urlPattern || PUBLIC_URL[def.slug];
 const viewUrl = row && status === "published" && pattern ? pattern.replace("{slug}", encodeURIComponent(String(row.slug || row.id))) : null;
 const pubLocal = bangkokInput(row?.published_at);

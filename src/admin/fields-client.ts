@@ -3,6 +3,7 @@
  * repeater rows, reference pickers, Thai date labels. Each keeps its value as JSON in a hidden
  * input, so the form posts normally.
  */
+import { initThaiDates } from "./thai-datepicker";
 
 type Media = {
 	id: string;
@@ -293,6 +294,7 @@ function initRepeater(root: HTMLElement) {
 					const info = mf.querySelector<HTMLElement>("[data-info]")!;
 					mf.querySelector<HTMLButtonElement>("[data-clear]")!.hidden = !m;
 					if (m && isImage(m)) thumb.append(h("img", { src: mediaSrc(m), alt: "" }));
+					else thumb.textContent = m ? (m.filename.split(".").pop() ?? "").toUpperCase() : s.type === "image" ? "รูป" : "ไฟล์";
 					info.append(m ? h("strong", { text: m.filename }) : h("span", { class: "muted", text: "ยังไม่ได้เลือก" }));
 					wrap.append(label, mf);
 				} else if (s.type === "text") {
@@ -337,6 +339,38 @@ function initRepeater(root: HTMLElement) {
 		save();
 		render();
 	});
+	// a list whose first column is a file or image: choose many files at once, one row per file
+	const first = subs[0];
+	if (first && (first.type === "file" || first.type === "image")) {
+		const bulk = h("button", { type: "button", class: "btn sm", style: "margin: 10px 0 0 8px", text: "อัปโหลดหลายไฟล์" }) as HTMLButtonElement;
+		const picker = h("input", { type: "file", multiple: "", hidden: "" }) as HTMLInputElement;
+		if (first.type === "image") picker.accept = "image/*";
+		const note = h("span", { class: "muted small", style: "margin-left: 8px" });
+		root.querySelector("[data-add]")!.after(bulk, picker, note);
+		bulk.addEventListener("click", () => picker.click());
+		picker.addEventListener("change", async () => {
+			const files = [...(picker.files ?? [])];
+			picker.value = "";
+			if (!files.length) return;
+			bulk.disabled = true;
+			note.textContent = `กำลังอัปโหลด ${files.length} ไฟล์…`;
+			try {
+				const fd = new FormData();
+				for (const f of files) fd.append("files", f);
+				const res = await fetch("/admin/api/media", { method: "POST", body: fd });
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || "อัปโหลดไม่สำเร็จ");
+				for (const m of data.items as Media[]) items.push({ [first.slug]: m });
+				save();
+				render();
+				note.textContent = `เพิ่ม ${data.items.length} ไฟล์แล้ว`;
+			} catch (e) {
+				note.textContent = (e as Error).message;
+			} finally {
+				bulk.disabled = false;
+			}
+		});
+	}
 	render();
 }
 
@@ -611,14 +645,32 @@ function initDates() {
 		inp.addEventListener("input", show);
 		show();
 	});
+	// after the labels above found their inputs: replace the browser's ค.ศ. date boxes with the พ.ศ. picker
+	initThaiDates();
 	document.querySelectorAll<HTMLInputElement>("input[data-color-for]").forEach((c) => {
-		const text = document.getElementById(c.dataset.colorFor!) as HTMLInputElement | null;
-		c.addEventListener("input", () => {
-			if (text) text.value = c.value;
-		});
+		const id = c.dataset.colorFor!;
+		const text = document.getElementById(id) as HTMLInputElement | null;
+		const preview = document.querySelector<HTMLElement>(`[data-color-preview="${id}"]`);
+		const swatches = [...document.querySelectorAll<HTMLButtonElement>(`[data-swatch-for="${id}"]`)];
+		const show = () => {
+			const v = text?.value.trim() ?? "";
+			const ok = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v);
+			if (preview) preview.style.background = ok ? v : "";
+			for (const b of swatches) b.setAttribute("aria-pressed", String(b.dataset.swatch === v.toLowerCase()));
+		};
+		const set = (v: string) => {
+			if (!text) return;
+			text.value = v;
+			text.dispatchEvent(new Event("input", { bubbles: true }));
+			text.dispatchEvent(new Event("change", { bubbles: true }));
+		};
+		c.addEventListener("input", () => set(c.value));
 		text?.addEventListener("input", () => {
 			if (/^#[0-9a-f]{6}$/i.test(text.value)) c.value = text.value;
+			show();
 		});
+		for (const b of swatches) b.addEventListener("click", () => set(b.dataset.swatch!));
+		show();
 	});
 }
 

@@ -186,6 +186,40 @@ export async function getEmDashEntry<T = Record<string, any>>(
 }
 
 /**
+ * The other direction of a reference field: entries of `collection` that picked this entry in
+ * their `field` (e.g. คลังข้อมูล posts whose "ยกเลิกโดย" is this post), newest "วันที่"/published first.
+ */
+export async function getEmDashReferencedBy<T = Record<string, any>>(
+	collection: string,
+	id: string,
+	field: string,
+	options: { limit?: number } = {},
+): Promise<{ entries: ContentEntry<T>[] }> {
+	const def = getCollectionDef(collection);
+	const f = def?.fields.find((x) => x.slug === field && x.type === "reference");
+	const relationSlug = f?.validation.relation;
+	const table = tableOf(collection);
+	if (!def || !f || !relationSlug || !table) return { entries: [] };
+	const child = get<{ id: string; translation_group: string | null }>(
+		`SELECT id, translation_group FROM ${table} WHERE (id = ? OR slug = ?) AND deleted_at IS NULL LIMIT 1`,
+		id,
+		id,
+	);
+	if (!child) return { entries: [] };
+	const rows = all(
+		`SELECT c.* FROM _emdash_content_references r
+		 JOIN _emdash_relations rel ON rel.id = r.relation_id AND rel.slug = ?
+		 JOIN ${table} c ON coalesce(c.translation_group, c.id) = r.parent_group
+		 WHERE r.child_group = ? AND c.status = 'published' AND c.deleted_at IS NULL
+		 ORDER BY coalesce(c.published_at, c.created_at) DESC LIMIT ?`,
+		relationSlug,
+		child.translation_group ?? child.id,
+		Math.max(1, options.limit ?? 50),
+	);
+	return { entries: rows.map((r) => rowToEntry<T>(collection, r)) };
+}
+
+/**
  * Entries picked in a reference field (stored in _emdash_content_references by relation),
  * in the order they were picked.
  */

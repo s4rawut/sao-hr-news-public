@@ -1,0 +1,332 @@
+---
+/**
+ * สถิติผู้เข้าชม: people / views of the whole site and of each page and menu, by day, month or year,
+ * with a CSV report (opens in Excel) and a print view (save as PDF). Data from lib/stats.ts.
+ * "คน" = one person counted once per day (per page, or per site for the site totals).
+ */
+import AdminLayout from "../../admin/AdminLayout.astro";
+import AdminIcon from "../../admin/AdminIcon.astro";
+import { bangkokDay, firstDay, pageRows, sectionRows, siteSeries, type Period, type SeriesRow } from "../../lib/stats";
+import { thaiMonths, thaiMonthsShort } from "../../utils/thai-date";
+
+const q = Astro.url.searchParams;
+const period: Period = q.get("period") === "month" ? "month" : q.get("period") === "year" ? "year" : "day";
+const today = bangkokDay();
+const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d\d-\d\d$/.test(s);
+const shift = (day: string, days: number) => {
+	const d = new Date(`${day}T00:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+};
+const first = firstDay() ?? today;
+const firstYear = Number(first.slice(0, 4));
+const thisYear = Number(today.slice(0, 4));
+
+// the range of the report
+let from: string, to: string, year = thisYear;
+if (period === "day") {
+	to = isDay(q.get("to")) ? q.get("to")! : today;
+	from = isDay(q.get("from")) ? q.get("from")! : shift(to, -29);
+	if (from > to) [from, to] = [to, from];
+	if (shift(from, 366) < to) from = shift(to, -366);
+} else if (period === "month") {
+	year = Math.min(thisYear, Math.max(firstYear, Number(q.get("year")) || thisYear));
+	from = `${year}-01-01`;
+	to = `${year}-12-31`;
+} else {
+	from = `${firstYear}-01-01`;
+	to = `${thisYear}-12-31`;
+}
+
+// rows for every day / month / year in the range, zero when nobody came
+const got = new Map(siteSeries(period, from, to).map((r) => [r.key, r]));
+const keys: string[] = [];
+if (period === "day") for (let d = from; d <= to; d = shift(d, 1)) keys.push(d);
+else if (period === "month") for (let m = 1; m <= 12; m++) keys.push(`${year}-${String(m).padStart(2, "0")}`);
+else for (let y = firstYear; y <= thisYear; y++) keys.push(String(y));
+const series: SeriesRow[] = keys.map((key) => got.get(key) ?? { key, visitors: 0, views: 0 });
+
+const be = (y: string | number) => Number(y) + 543;
+const label = (key: string, long = false) => {
+	if (period === "year") return `พ.ศ. ${be(key)}`;
+	const [y, m, d] = key.split("-");
+	if (period === "month") return `${(long ? thaiMonths : thaiMonths)[Number(m) - 1]} ${be(y)}`;
+	return `${Number(d)} ${thaiMonthsShort[Number(m) - 1]} ${be(y)}`;
+};
+const rangeLabel =
+	period === "day"
+		? `${label(from)} – ${label(to)}`
+		: period === "month"
+			? `ปี พ.ศ. ${be(year)} (รายเดือน)`
+			: `พ.ศ. ${be(firstYear)} – ${be(thisYear)} (รายปี)`;
+
+const pages = pageRows(from, to);
+const sections = sectionRows(pages);
+const totalVisitors = series.reduce((s, r) => s + r.visitors, 0);
+const totalViews = series.reduce((s, r) => s + r.views, 0);
+const unit = period === "day" ? "วัน" : period === "month" ? "เดือน" : "ปี";
+const counted = period === "day" ? series.length : series.filter((r) => r.key <= today.slice(0, period === "month" ? 7 : 4)).length;
+const avg = counted ? Math.round(totalVisitors / counted) : 0;
+const peak = series.reduce<SeriesRow | undefined>((p, r) => (!p || r.visitors > p.visitors ? r : p), undefined);
+const max = Math.max(1, ...series.map((r) => r.visitors));
+const n = (v: number) => v.toLocaleString("th-TH");
+
+// CSV report (UTF-8 with BOM so Excel shows Thai)
+if (q.get("format") === "csv") {
+	const cell = (v: unknown) => {
+		const s = String(v ?? "");
+		return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+	};
+	const lines: unknown[][] = [
+		["รายงานสถิติผู้เข้าชมเว็บไซต์ สำนักบริหารทรัพยากรบุคคล"],
+		["ช่วงเวลา", rangeLabel],
+		["ผู้เข้าชมรวม (คน)", totalVisitors, "เปิดดูรวม (ครั้ง)", totalViews],
+		["หมายเหตุ", "คน = นับ 1 คนต่อวัน (คนเดิมเข้าซ้ำในวันเดียวกันนับครั้งเดียว)"],
+		[],
+		[period === "day" ? "วันที่" : period === "month" ? "เดือน" : "ปี", "ผู้เข้าชม (คน)", "เปิดดู (ครั้ง)"],
+		...series.map((r) => [label(r.key, true), r.visitors, r.views]),
+		[],
+		["เมนู / ส่วนของเว็บไซต์", "ผู้เข้าชม (คน)", "เปิดดู (ครั้ง)", "จำนวนหน้า"],
+		...sections.map((s) => [s.section, s.visitors, s.views, s.pages]),
+		[],
+		["หน้า", "เมนู", "ที่อยู่", "ผู้เข้าชม (คน)", "เปิดดู (ครั้ง)"],
+		...pages.map((p) => [p.title, p.section, p.path, p.visitors, p.views]),
+	];
+	const csv = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n");
+	const file = `stats-${period}-${from}-${to}.csv`;
+	return new Response(csv, {
+		headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${file}"` },
+	});
+}
+
+const csvHref = (() => {
+	const u = new URLSearchParams(q);
+	u.set("format", "csv");
+	return `/admin/stats?${u}`;
+})();
+const years: number[] = [];
+for (let y = thisYear; y >= firstYear; y--) years.push(y);
+---
+
+<AdminLayout title="สถิติผู้เข้าชม" active="stats" subtitle={`จำนวนคนที่เข้าหน้าเว็บและเมนูต่าง ๆ — ${rangeLabel}`}>
+	<Fragment slot="actions">
+		<a class="btn" href={csvHref}><AdminIcon name="doc" size={15} /> ดาวน์โหลดรายงาน (Excel)</a>
+		<button type="button" class="btn" data-print><AdminIcon name="doc" size={15} /> พิมพ์ / บันทึก PDF</button>
+	</Fragment>
+
+	<div class="tabs-line st-tabs">
+		<a href="/admin/stats?period=day" class:list={{ active: period === "day" }}>รายวัน</a>
+		<a href="/admin/stats?period=month" class:list={{ active: period === "month" }}>รายเดือน</a>
+		<a href="/admin/stats?period=year" class:list={{ active: period === "year" }}>รายปี</a>
+	</div>
+
+	{period !== "year" && (
+		<form class="toolbar st-filter" method="get">
+			<input type="hidden" name="period" value={period} />
+			{period === "day" ? (
+				<>
+					<label class="small">ตั้งแต่ <input type="date" name="from" value={from} /></label>
+					<label class="small">ถึง <input type="date" name="to" value={to} /></label>
+					<span class="st-quick small">
+						<a href={`/admin/stats?period=day&from=${today}&to=${today}`}>วันนี้</a>
+						<a href={`/admin/stats?period=day&from=${shift(today, -6)}&to=${today}`}>7 วัน</a>
+						<a href={`/admin/stats?period=day&from=${shift(today, -29)}&to=${today}`}>30 วัน</a>
+						<a href={`/admin/stats?period=day&from=${today.slice(0, 8)}01&to=${today}`}>เดือนนี้</a>
+					</span>
+				</>
+			) : (
+				<label class="small">ปี พ.ศ.
+					<select name="year" onchange="this.form.submit()">
+						{years.map((y) => <option value={y} selected={y === year}>{be(y)}</option>)}
+					</select>
+				</label>
+			)}
+			<button class="btn primary" type="submit">แสดง</button>
+		</form>
+	)}
+
+	<div class="stat-grid" style="margin-bottom: 16px">
+		<div class="card stat"><span class="ic"><AdminIcon name="users" /></span><span><strong>{n(totalVisitors)}</strong><span>ผู้เข้าชม (คน)</span></span></div>
+		<div class="card stat"><span class="ic"><AdminIcon name="doc" /></span><span><strong>{n(totalViews)}</strong><span>เปิดดูหน้าเว็บ (ครั้ง)</span></span></div>
+		<div class="card stat"><span class="ic"><AdminIcon name="chart" /></span><span><strong>{n(avg)}</strong><span>เฉลี่ยต่อ{unit} (คน)</span></span></div>
+		<div class="card stat"><span class="ic"><AdminIcon name="calendar" /></span><span><strong>{peak && peak.visitors > 0 ? n(peak.visitors) : "–"}</strong><span>{peak && peak.visitors > 0 ? `สูงสุด: ${label(peak.key)}` : "สูงสุด"}</span></span></div>
+	</div>
+
+	<div class="card card-pad" style="margin-bottom: 16px">
+		<h2 style="margin-top: 0">ผู้เข้าชมทั้งเว็บไซต์ {period === "day" ? "รายวัน" : period === "month" ? "รายเดือน" : "รายปี"}</h2>
+		<div class="st-chart" role="img" aria-label="กราฟจำนวนผู้เข้าชม">
+			{series.map((r) => (
+				<div class="st-bar" title={`${label(r.key, true)}: ${n(r.visitors)} คน / ${n(r.views)} ครั้ง`}>
+					<span class="st-bar-n">{r.visitors > 0 && series.length <= 40 ? n(r.visitors) : ""}</span>
+					<span class="st-bar-fill" style={`height: ${Math.round((r.visitors / max) * 100)}%`}></span>
+					<span class="st-bar-k">{period === "day" ? (series.length <= 40 || r.key.endsWith("-01") ? `${Number(r.key.slice(8))}${r.key.endsWith("-01") || r.key === from ? " " + thaiMonthsShort[Number(r.key.slice(5, 7)) - 1] : ""}` : "") : period === "month" ? thaiMonthsShort[Number(r.key.slice(5)) - 1] : be(r.key)}</span>
+				</div>
+			))}
+		</div>
+		<details class="st-details">
+			<summary class="small">ดูเป็นตาราง</summary>
+			<div class="table-wrap">
+				<table class="list">
+					<thead><tr><th>{period === "day" ? "วันที่" : period === "month" ? "เดือน" : "ปี"}</th><th class="num">ผู้เข้าชม (คน)</th><th class="num">เปิดดู (ครั้ง)</th></tr></thead>
+					<tbody>
+						{[...series].reverse().map((r) => (
+							<tr><td>{label(r.key, true)}</td><td class="num">{n(r.visitors)}</td><td class="num">{n(r.views)}</td></tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</details>
+	</div>
+
+	<div class="card card-pad" style="margin-bottom: 16px">
+		<h2 style="margin-top: 0">ตามเมนู / ส่วนของเว็บไซต์</h2>
+		{sections.length === 0 ? <p class="muted">ยังไม่มีข้อมูลในช่วงนี้</p> : (
+			<div class="table-wrap">
+				<table class="list">
+					<thead><tr><th>เมนู</th><th class="num">ผู้เข้าชม (คน)</th><th class="num">เปิดดู (ครั้ง)</th><th class="num">จำนวนหน้า</th></tr></thead>
+					<tbody>
+						{sections.map((s) => (
+							<tr><td><strong>{s.section}</strong></td><td class="num">{n(s.visitors)}</td><td class="num">{n(s.views)}</td><td class="num">{n(s.pages)}</td></tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		)}
+		<p class="muted small" style="margin-bottom: 0">ผู้เข้าชมของแต่ละเมนูนับรวมจากแต่ละหน้า (คนเดียวเปิด 2 หน้าในเมนูเดียวกันนับ 2) ส่วนยอดทั้งเว็บไซต์ด้านบนนับคนละ 1 ต่อวัน</p>
+	</div>
+
+	<div class="card card-pad">
+		<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between">
+			<h2 style="margin: 0">ตามหน้า ({n(pages.length)} หน้า)</h2>
+			<input type="search" class="input st-search" placeholder="ค้นหาชื่อหน้า…" data-page-search style="max-width: 260px" />
+		</div>
+		{pages.length === 0 ? <p class="muted">ยังไม่มีข้อมูลในช่วงนี้</p> : (
+			<div class="table-wrap" style="margin-top: 10px">
+				<table class="list" data-page-table>
+					<thead><tr><th style="width: 3em">#</th><th>หน้า</th><th>เมนู</th><th class="num">ผู้เข้าชม (คน)</th><th class="num">เปิดดู (ครั้ง)</th></tr></thead>
+					<tbody>
+						{pages.map((p, i) => (
+							<tr data-text={`${p.title} ${p.path} ${p.section}`.toLowerCase()}>
+								<td class="muted small">{i + 1}</td>
+								<td class="title-cell"><a href={p.path} target="_blank" rel="noopener">{p.title}</a><div class="muted small st-path">{p.path}</div></td>
+								<td class="small">{p.section}</td>
+								<td class="num"><strong>{n(p.visitors)}</strong></td>
+								<td class="num">{n(p.views)}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		)}
+	</div>
+	<p class="muted small">ไม่นับการเข้าหลังบ้านและโปรแกรมค้นหาอัตโนมัติ (bot) · ข้อมูลเริ่มเก็บแยกรายหน้าตั้งแต่ติดตั้งรุ่น 2569-11-30 (ยอดทั้งเว็บไซต์ก่อนหน้านั้นมาจากตัวนับเดิม)</p>
+</AdminLayout>
+
+<script>
+	import { initThaiDates } from "../../admin/thai-datepicker";
+	initThaiDates(document.querySelector(".st-filter") ?? document);
+	document.querySelector("[data-print]")?.addEventListener("click", () => {
+		document.querySelectorAll<HTMLDetailsElement>(".st-details").forEach((d) => (d.open = true));
+		window.print();
+	});
+	const search = document.querySelector<HTMLInputElement>("[data-page-search]");
+	search?.addEventListener("input", () => {
+		const t = search.value.trim().toLowerCase();
+		document.querySelectorAll<HTMLTableRowElement>("[data-page-table] tbody tr").forEach((tr) => {
+			tr.hidden = !!t && !(tr.dataset.text ?? "").includes(t);
+		});
+	});
+</script>
+
+<style>
+	.st-tabs {
+		margin-bottom: 14px;
+	}
+	.st-filter label {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.st-quick {
+		display: inline-flex;
+		gap: 10px;
+		margin-left: 4px;
+	}
+	table.list .num {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	.st-path {
+		word-break: break-all;
+	}
+	.st-chart {
+		display: flex;
+		align-items: stretch;
+		gap: 3px;
+		height: 220px;
+		padding-top: 8px;
+		overflow-x: auto;
+	}
+	.st-bar {
+		flex: 1 0 14px;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		align-items: center;
+		min-width: 14px;
+	}
+	.st-bar-fill {
+		width: 100%;
+		max-width: 46px;
+		min-height: 2px;
+		border-radius: 5px 5px 0 0;
+		background: var(--a-primary);
+		opacity: 0.85;
+	}
+	.st-bar:hover .st-bar-fill {
+		opacity: 1;
+	}
+	.st-bar-n {
+		font-size: 0.68rem;
+		color: var(--a-muted);
+		margin-bottom: 3px;
+		white-space: nowrap;
+	}
+	.st-bar-k {
+		height: 18px;
+		margin-top: 4px;
+		font-size: 0.68rem;
+		color: var(--a-muted);
+		white-space: nowrap;
+	}
+	.st-details {
+		margin-top: 12px;
+	}
+	.st-details summary {
+		cursor: pointer;
+		color: var(--a-primary);
+	}
+	@media print {
+		:global(.adm-side),
+		:global(.adm-top-actions),
+		:global(.adm-burger),
+		:global(.adm-user),
+		.st-tabs,
+		.st-filter,
+		.st-search,
+		.st-details summary {
+			display: none !important;
+		}
+		:global(.adm-main) {
+			margin: 0 !important;
+		}
+		:global(.card) {
+			break-inside: avoid;
+			box-shadow: none !important;
+		}
+		.st-chart {
+			overflow: visible;
+		}
+	}
+</style>

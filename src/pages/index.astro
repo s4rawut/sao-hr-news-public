@@ -1,4 +1,5 @@
 ---
+import { docStatus } from "../utils/doc-status";
 import { siteLink } from "../utils/site-link";
 import {
 	getEmDashCollection,
@@ -18,7 +19,6 @@ import { byPostDate, postDate, showNewBadge } from "../utils/post-date";
 import { dayNo, layoutBars, toCalEvent, weekdayOf } from "../utils/event-days";
 import { getEventTypes } from "../utils/event-types";
 import { getSiteInfo, mediaUrl, quickLinkIcons } from "../utils/site-info";
-import { formatThaiMonth, resolveVideo } from "../utils/video";
 import {
 	adminDateTime,
 	bangkokParts,
@@ -61,7 +61,7 @@ const docsDefault = documentCategories.some((c) => c.slug === "order") ? "order"
 const sortByOrder = <T extends { data: { sort_order?: number } }>(items: T[]) =>
 	[...items].sort((a, b) => (a.data.sort_order ?? Infinity) - (b.data.sort_order ?? Infinity));
 
-const [quickResult, recruitData, newsResult, docsResult, eventsResult, perfResult] = await Promise.all([
+const [quickResult, recruitData, newsResult, docsResult, eventsResult] = await Promise.all([
 	getEmDashCollection("quick_links", { limit: 50 }),
 	getRecruitData(),
 	// Every post in คลังข้อมูล: pinned ones ("ปักหมุดที่ข่าวประชาสัมพันธ์") also show in the news tab.
@@ -74,14 +74,13 @@ const [quickResult, recruitData, newsResult, docsResult, eventsResult, perfResul
 		limit: 300,
 	}),
 	getEmDashCollection("events", { orderBy: { event_date: "asc" }, limit: 500 }),
-	getEmDashCollection("performance", { orderBy: { report_month: "desc" }, limit: 4 }),
 ]);
 if (Astro.cache?.enabled) {
 	Astro.cache.set(info.cacheHint);
 	Astro.cache.set(termsResult.cacheHint);
 	Astro.cache.set(audienceResult.cacheHint);
 	for (const hint of recruitData.cacheHints) Astro.cache.set(hint);
-	for (const r of [quickResult, newsResult, docsResult, eventsResult, perfResult]) {
+	for (const r of [quickResult, newsResult, docsResult, eventsResult]) {
 		if (r.cacheHint) Astro.cache.set(r.cacheHint);
 	}
 }
@@ -97,13 +96,6 @@ const heroRatio =
 	info.hero_image?.width && info.hero_image?.height ? `${info.hero_image.width} / ${info.hero_image.height}` : "2.9 / 1";
 const quickLinks = sortByOrder(quickResult.entries);
 
-// ผลการดำเนินการประจำเดือน: the latest months join the ข่าวประชาสัมพันธ์ list, after the pinned items.
-const perfMonth = (e: (typeof perfResult.entries)[number]) =>
-	formatThaiMonth(new Date(e.data.report_month as unknown as string));
-const perfThumb = (e: (typeof perfResult.entries)[number]) => {
-	const v = resolveVideo(e.data);
-	return mediaUrl(e.data.poster) ?? (v?.kind === "embed" ? v.thumbnail : undefined);
-};
 const news = byPostDate(newsResult.entries);
 
 const categoryByEntry = await getTermsForEntries(
@@ -174,21 +166,7 @@ const newsItems: NewsItem[] = [
 		order: g.data.featured_order as number,
 	})),
 ].sort((a, b) => a.order - b.order || (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0));
-// then the newest months of ผลการดำเนินการ (newest first), each linking to its video page
-newsItems.push(
-	...perfResult.entries.map((e) => ({
-		key: e.data.id,
-		title: e.data.title,
-		href: `/performance/${encodeURIComponent(e.id)}`,
-		imageUrl: perfThumb(e),
-		video: true,
-		date: new Date(e.data.report_month as unknown as string),
-		label: `ผลการดำเนินการ ${perfMonth(e)}`,
-		edit: e.edit.title as Record<string, unknown>,
-		isNew: false,
-		order: Infinity,
-	})),
-);
+// ผลการดำเนินการประจำเดือน no longer joins this list: monthly reports go into คลังข้อมูล (บันทึกข้อความ)
 const headline = newsItems.slice(0, 9);
 const newsGridCount = Math.min(8, Math.max(0, headline.length - 1));
 const newsSlides = headline.slice(0, 1);
@@ -569,7 +547,12 @@ const calMonths = Array.from({ length: toIdx - fromIdx + 1 }, (_, n) => {
 												</span>
 												<span class="item-title" {...post.edit.title}>{post.data.title}</span>
 											</span>
-											{showNewBadge(post, info.new_badge_days, now.getTime()) && <span class="badge-new">ใหม่</span>}
+											{(docStatus(post.data.doc_status) || showNewBadge(post, info.new_badge_days, now.getTime())) && (
+												<span class="item-badges">
+													{docStatus(post.data.doc_status) && <span class={`badge-status is-${docStatus(post.data.doc_status)!.tone}`}>{docStatus(post.data.doc_status)!.label}</span>}
+													{showNewBadge(post, info.new_badge_days, now.getTime()) && <span class="badge-new">ใหม่</span>}
+												</span>
+											)}
 										</a>
 									</li>
 								))

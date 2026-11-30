@@ -8,7 +8,8 @@ import { adminDateTime, bangkokParts, thaiMonthsShort } from "./thai-date";
  */
 export const RECRUIT_TAXONOMY = "recruit_level";
 
-/** Badge colours offered in "สถานะประกาศรับสมัคร"; a custom hex code overrides them. */
+/** Default badge colours. A status's colour is its "สีป้ายสถานะ" code (custom_color); the old named
+ * colours were turned into codes by patch 2569-11-30-r2, so only these defaults are still used by name. */
 const STATUS_COLORS: Record<string, string> = {
 	เขียว: "#13804a",
 	เทา: "#5f7480",
@@ -103,7 +104,7 @@ export async function getRecruitData() {
 			stages.set(e.data.id, {
 				label: stage.title,
 				order: stage.sort_order ?? 999,
-				color: HEX.test(custom) ? custom : (STATUS_COLORS[stage.color ?? ""] ?? STATUS_COLORS["เทา"]),
+				color: HEX.test(custom) ? custom : STATUS_COLORS["เทา"],
 				period,
 				periodLabel: period ? stage.title.trim() : undefined,
 			});
@@ -119,7 +120,7 @@ export async function getRecruitData() {
 		const find = (slug: string, title: string) =>
 			(res.entries.find((s) => s.id === slug) ?? res.entries.find((s) => s.data.title?.trim() === title))?.data;
 		const color = (s?: { color?: string; custom_color?: string }, fallback = STATUS_COLORS["เทา"]) =>
-			HEX.test(s?.custom_color?.trim() ?? "") ? s!.custom_color!.trim() : (STATUS_COLORS[s?.color ?? ""] ?? fallback);
+			HEX.test(s?.custom_color?.trim() ?? "") ? s!.custom_color!.trim() : fallback;
 		const open = find("open", "เปิดรับสมัคร");
 		const closed = find("closed", "ปิดรับสมัคร");
 		return {

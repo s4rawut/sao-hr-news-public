@@ -233,3 +233,40 @@ a {
 	white-space: nowrap;
 	border: 0;
 }
+
+/* "สถานะเอกสาร" badge of คลังข้อมูล posts (see utils/doc-status.ts) */
+.badge-status {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 0.72rem;
+	font-weight: 700;
+	line-height: 1;
+	padding: 4px 10px;
+	border-radius: 999px;
+	white-space: nowrap;
+	background: #eef1f3;
+	color: #5f7480;
+}
+.badge-status::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.badge-status.is-active {
+	background: #e3f4ea;
+	color: #13804a;
+}
+.badge-status.is-cancelled {
+	background: #fdecec;
+	color: #c62828;
+}
+.item-badges {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}

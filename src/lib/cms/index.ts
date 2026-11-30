@@ -3,6 +3,7 @@ export {
 	getEmDashCollection,
 	getEmDashEntry,
 	getEmDashReferences,
+	getEmDashReferencedBy,
 	mapRowToData,
 	rowToEntry,
 	type CacheHint,

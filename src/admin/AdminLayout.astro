@@ -30,7 +30,7 @@ try {
 const isAdmin = (user?.role ?? 0) >= 50;
 const canManage = (user?.role ?? 0) >= 40;
 const link = (href: string, key: string, label: string, icon: string) => ({ href, key, label, icon });
-const top = [link("/admin", "dashboard", "แดชบอร์ด", "home")];
+const top = [link("/admin", "dashboard", "แดชบอร์ด", "home"), link("/admin/stats", "stats", "สถิติผู้เข้าชม", "chart")];
 const manage = [
 	link("/admin/media", "media", "คลังไฟล์และรูปภาพ", "image"),
 	...(canManage
@@ -50,6 +50,7 @@ const manage = [
 		<link href="/fonts/k2d.css" rel="stylesheet" />
 	</head>
 	<body class="adm">
+		<div class="adm-scrim" data-scrim aria-hidden="true"></div>
 		<aside class="adm-side" data-side>
 			<a class="adm-brand" href="/admin">
 				<span class="adm-brand-mark">HR</span>
@@ -64,16 +65,27 @@ const manage = [
 						<AdminIcon name={l.icon} /> {l.label}
 					</a>
 				))}
-				{groups.map((g) => (
-					<details open={g.items.some((i) => active === `c:${i.slug}`) || groups.indexOf(g) === 0}>
-						<summary>{g.label}</summary>
-						{g.items.map((i) => (
-							<a href={`/admin/c/${i.slug}`} class:list={{ active: active === `c:${i.slug}` }}>
-								<AdminIcon name="file" size={16} /> {i.label}
-							</a>
-						))}
-					</details>
-				))}
+				<div class="adm-nav-sep">เนื้อหาเว็บไซต์</div>
+				{groups.map((g) => {
+					const current = g.items.some((i) => active === `c:${i.slug}`);
+					return (
+						<details class:list={["adm-group", { current }]} open={current || groups.indexOf(g) === 0}>
+							<summary>
+								<AdminIcon name={g.icon} />
+								<span class="adm-group-label">{g.label}</span>
+								<span class="adm-group-count">{g.items.length}</span>
+								<span class="adm-group-chev"><AdminIcon name="chevron" size={14} /></span>
+							</summary>
+							<div class="adm-group-items">
+								{g.items.map((i) => (
+									<a href={`/admin/c/${i.slug}`} class:list={{ active: active === `c:${i.slug}` }}>
+										<AdminIcon name={i.icon} size={16} /> <span>{i.label}</span>
+									</a>
+								))}
+							</div>
+						</details>
+					);
+				})}
 				<div class="adm-nav-sep">จัดการ</div>
 				{manage.map((l) => (
 					<a href={l.href} class:list={{ active: active === l.key }}>
@@ -82,7 +94,7 @@ const manage = [
 				))}
 			</nav>
 			<div class="adm-side-foot">
-				<a href="/" target="_blank" rel="noopener"><AdminIcon name="external" size={16} /> ดูหน้าเว็บ</a>
+				<a class="adm-view-site" href="/" target="_blank" rel="noopener"><AdminIcon name="external" size={16} /> ดูหน้าเว็บไซต์</a>
 			</div>
 		</aside>
 
@@ -115,6 +127,7 @@ const manage = [
 		</div>
 		<script>
 			document.querySelector("[data-burger]")?.addEventListener("click", () => document.body.classList.toggle("side-open"));
+			document.querySelector("[data-scrim]")?.addEventListener("click", () => document.body.classList.remove("side-open"));
 			const flash = document.querySelector<HTMLElement>("[data-flash]");
 			if (flash) setTimeout(() => flash.classList.add("hide"), 5000);
 			// leaving a form with unsaved changes asks first

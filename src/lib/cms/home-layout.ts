@@ -12,7 +12,7 @@ export interface HomeSection {
 export const HOME_SECTIONS: { key: string; label: string; help: string; width: HomeWidth }[] = [
 	{ key: "quick_links", label: "ลิงก์ระบบงาน (DPIS 6 / สวัสดิการ / เว็บไซต์ สตง.)", help: "แก้รายการได้ที่ ลิงก์ระบบงาน", width: "full" },
 	{ key: "recruit", label: "ข่าวรับสมัครสอบ", help: "ประกาศรับสมัครสอบ แยกตามประเภท/ระดับ", width: "full" },
-	{ key: "news", label: "ข่าวประชาสัมพันธ์", help: "เรื่องที่ปักหมุด + ผลการดำเนินการประจำเดือน", width: "left" },
+	{ key: "news", label: "ข่าวประชาสัมพันธ์", help: "เรื่องที่ปักหมุดจากคลังข้อมูลและไฟล์เอกสาร", width: "left" },
 	{ key: "calendar", label: "ปฏิทินกิจกรรม", help: "ปฏิทินรายเดือน", width: "right" },
 	{ key: "documents", label: "คลังข้อมูล", help: "ประกาศ / คำสั่ง / ระเบียบ … พร้อมปุ่มหมวด", width: "full" },
 ];

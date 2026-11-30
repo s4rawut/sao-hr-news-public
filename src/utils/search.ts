@@ -5,7 +5,6 @@ import { getRecruitData, recruitHref } from "./recruit";
 import { FILE_PAGE_TAXONOMY, findFilePageTerm } from "./page-files";
 import { mediaUrl } from "./site-info";
 import { adminDateTime, bangkokParts, formatThaiShort } from "./thai-date";
-import { formatThaiMonth } from "./video";
 
 /**
  * Site-wide search across every public collection.
@@ -51,14 +50,13 @@ interface Candidate {
 }
 
 async function collectCandidates(): Promise<Candidate[]> {
-	const [posts, pages, recruitData, events, quickLinks, forms, performance, infographics, directors, seatPlans, staffGroups, auditOrders, auditOffices, offices, structureTabs, executives, orgUnits] = await Promise.all([
+	const [posts, pages, recruitData, events, quickLinks, forms, infographics, directors, seatPlans, staffGroups, auditOrders, auditOffices, offices, structureTabs, executives, orgUnits] = await Promise.all([
 		getEmDashCollection("posts", { limit: 1000, orderBy: { published_at: "desc" } }),
 		getEmDashCollection("pages", { limit: 500 }),
 		getRecruitData(),
 		getEmDashCollection("events", { limit: 1000 }),
 		getEmDashCollection("quick_links", { limit: 100 }),
 		getEmDashCollection("forms", { limit: 1000, orderBy: { published_at: "desc" } }),
-		getEmDashCollection("performance", { limit: 500 }),
 		getEmDashCollection("infographics", { limit: 1000 }),
 		getEmDashCollection("directors", { limit: 200 }),
 		getEmDashCollection("seat_plans", { limit: 200 }),
@@ -173,23 +171,6 @@ async function collectCandidates(): Promise<Candidate[]> {
 				url: href ?? "/forms",
 				date: postDate(f) ? formatThaiShort(postDate(f)!) : undefined,
 				external: !!href,
-			},
-		});
-	}
-
-	for (const v of performance.entries) {
-		const date = new Date(v.data.report_month as unknown as string);
-		const month = formatThaiMonth(date);
-		out.push({
-			title: v.data.title,
-			body: `${v.data.description ?? ""} ผลการดำเนินการ วิดีโอ ${month}`,
-			sortDate: date.getTime(),
-			hit: {
-				type: "video",
-				typeLabel: "วิดีโอผลการดำเนินการ",
-				title: v.data.title,
-				url: `/performance/${encodeURIComponent(v.id)}`,
-				date: month,
 			},
 		});
 	}

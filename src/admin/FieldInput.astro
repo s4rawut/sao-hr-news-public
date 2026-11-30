@@ -31,6 +31,12 @@ const refOptions = f.type === "reference" && refTarget ? referenceChoices(refTar
 const refMax = f.type === "reference" && f.validation.relation
 	? (all<{ m: number | null }>(`SELECT max_children_per_parent m FROM _emdash_relations WHERE slug = ?`, f.validation.relation)[0]?.m ?? null)
 	: null;
+// ready-made colours under every colour field (สีในปฏิทิน, สีป้ายสถานะ): click one, or pick / type any code
+const SWATCHES: [string, string][] = [
+	["เขียว", "#13804a"], ["เขียวอ่อน", "#56c27e"], ["เขียวอมฟ้า", "#0f6f87"], ["ฟ้า", "#1d63c4"], ["ฟ้าอ่อน", "#4fb0ea"],
+	["น้ำเงิน", "#1f3c88"], ["ม่วง", "#6a3fbf"], ["ชมพู", "#c2185b"], ["แดง", "#c62828"], ["ส้ม", "#c25a00"],
+	["น้ำตาลทอง", "#a35f00"], ["เหลือง", "#c9971c"], ["เทา", "#5f7480"], ["ดำ", "#263238"],
+];
 const eventTypes = f.widget === "thai-date:eventtype" ? all<{ title: string }>(`SELECT title FROM ec_event_types WHERE deleted_at IS NULL ORDER BY coalesce(sort_order, 999), title`) : [];
 ---
 
@@ -44,9 +50,17 @@ const eventTypes = f.widget === "thai-date:eventtype" ? all<{ title: string }>(`
 
 	{
 		(f.type === "string" && f.widget === "thai-date:color") ? (
-			<div style="display: flex; gap: 8px; align-items: center">
-				<input type="color" value={/^#[0-9a-f]{6}$/i.test(str(value)) ? str(value) : "#0f6f87"} data-color-for={id} style="width: 52px; height: 38px; padding: 2px" />
-				<input id={id} type="text" name={name} value={str(value)} required={f.required} placeholder="#0f6f87" />
+			<div class="color-field">
+				<div style="display: flex; gap: 8px; align-items: center">
+					<input type="color" value={/^#[0-9a-f]{6}$/i.test(str(value)) ? str(value) : "#0f6f87"} data-color-for={id} style="width: 52px; height: 38px; padding: 2px" />
+					<input id={id} type="text" name={name} value={str(value)} required={f.required} placeholder="#0f6f87" style="max-width: 160px" />
+					<span class="color-preview" data-color-preview={id} style={/^#[0-9a-f]{3,6}$/i.test(str(value)) ? `background:${str(value)}` : undefined}>ตัวอย่าง</span>
+				</div>
+				<div class="swatches" role="group" aria-label="สีให้เลือก">
+					{SWATCHES.map(([label, hex]) => (
+						<button type="button" class="swatch" data-swatch={hex} data-swatch-for={id} title={`${label} ${hex}`} aria-label={label} style={`background:${hex}`} aria-pressed={String(str(value).toLowerCase() === hex)}></button>
+					))}
+				</div>
 			</div>
 		) : f.type === "string" && f.widget === "thai-date:eventtype" ? (
 			<select id={id} name={name} required={f.required}>

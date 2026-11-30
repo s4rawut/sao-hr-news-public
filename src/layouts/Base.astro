@@ -8,7 +8,7 @@ import Logo from "../components/Logo.astro";
 import { getSiteInfo, mediaUrl } from "../utils/site-info";
 import { resolveStarterSiteIdentity } from "../utils/site-identity";
 import { bangkokParts } from "../utils/thai-date";
-import { countVisit } from "../utils/visits";
+import { siteTotals } from "../lib/stats";
 import "../styles/theme.css";
 
 interface Props {
@@ -21,9 +21,11 @@ interface Props {
 	content?: { collection: string; id: string; slug?: string | null };
 	/** Render the slot edge-to-edge instead of inside the page container */
 	fullWidth?: boolean;
+	/** Leave this page out of the page-view statistics (the 404 page) */
+	noStats?: boolean;
 }
 
-const { title, pageTitle, description, image, canonical, content, fullWidth } =
+const { title, pageTitle, description, image, canonical, content, fullWidth, noStats } =
 	Astro.props;
 const [settingsResult, menuResult, pagesResult, info, aboutTabsResult, structureTabsResult, footerMenuResult] = await Promise.all([
 	getSiteSettingsWithCacheHint(),
@@ -141,7 +143,8 @@ const logoAlt = info.logo?.alt || siteLogo?.alt || brandName;
 const logoRound = info.logo_shape !== "ตามรูปต้นฉบับ";
 const searchQuery = pathname === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
 
-const visits = info.show_visitor_counter ? countVisit(Astro.cookies) : null;
+// footer counter: people today / this month / all time, from the page-view statistics (lib/stats.ts)
+const visits = info.show_visitor_counter ? siteTotals() : null;
 const thaiYear = bangkokParts(new Date()).year + 543;
 
 const pageCtx = {
@@ -331,9 +334,6 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 						{
 							visits && (
 								<>
-									<script is:inline define:vars={{ c: visits.cookie }}>
-										document.cookie = c + "; path=/; max-age=86400; samesite=lax";
-									</script>
 									<dl class="visits" aria-label="จำนวนผู้เข้าชม">
 										<dt>ผู้เข้าชม</dt>
 										<div><dt>วันนี้</dt><dd>{visits.today.toLocaleString("th-TH")}</dd></div>
@@ -517,6 +517,12 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 				}, 1800);
 			});
 		</script>
+		{/* page-view statistics (หลังบ้าน → สถิติผู้เข้าชม): one small request per page load */}
+		{!noStats && <script is:inline define:vars={{ viewTitle: pageTitle ?? title }}>
+			try {
+				fetch("/api/view", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p: location.pathname, t: viewTitle }) }).catch(function () {});
+			} catch (e) {}
+		</script>}
 	</body>
 </html>
 
