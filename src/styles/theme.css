@@ -38,7 +38,7 @@ body {
 	background: var(--color-bg);
 	color: var(--color-text);
 	font-family: var(--font-body);
-	font-size: 15px;
+	font-size: 0.9375rem; /* 15px; rem so the accessibility text size scales it */
 	line-height: 1.6;
 	-webkit-font-smoothing: antialiased;
 	overflow-x: clip;
@@ -269,4 +269,58 @@ a {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+}
+
+/* ---------- Accessibility (components/A11yTools.astro) ----------
+   Text size: every size on the site is in rem, so changing the root size scales all text.
+   ขาวดำ: grey scale. พื้นดำ ตัวอักษรเหลือง: high contrast for low vision. */
+html[data-a11y-font="-1"] { font-size: 90%; }
+html[data-a11y-font="1"] { font-size: 112.5%; }
+html[data-a11y-font="2"] { font-size: 125%; }
+html[data-a11y-font="3"] { font-size: 137.5%; }
+
+html[data-a11y-contrast="gray"] {
+	filter: grayscale(1);
+}
+
+html[data-a11y-contrast="dark"] {
+	--color-bg: #000;
+	--color-surface: #000;
+	--color-text: #ff0;
+	--color-muted: #ff0;
+	--color-border: #ff0;
+	--color-primary: #ff0;
+	--color-primary-dark: #ff0;
+	--color-primary-soft: #000;
+	--color-accent: #ff0;
+	--color-footer: #000;
+	--color-footer-card: #000;
+	color-scheme: dark;
+}
+html[data-a11y-contrast="dark"] body,
+html[data-a11y-contrast="dark"] body *:not(img):not(video):not(iframe):not(svg):not(svg *):not(canvas) {
+	background-color: #000 !important;
+	background-image: none !important;
+	color: #ff0 !important;
+	border-color: #ff0 !important;
+	box-shadow: none !important;
+	text-shadow: none !important;
+	-webkit-text-fill-color: currentColor;
+}
+html[data-a11y-contrast="dark"] body a,
+html[data-a11y-contrast="dark"] body a * {
+	color: #ff0 !important;
+}
+html[data-a11y-contrast="dark"] body a {
+	text-decoration: underline !important;
+}
+html[data-a11y-contrast="dark"] body :focus-visible {
+	outline: 3px solid #0ff !important;
+	outline-offset: 2px;
+}
+html[data-a11y-contrast="dark"] body input::placeholder {
+	color: #cc0 !important;
+}
+html[data-a11y-contrast="dark"] img {
+	filter: grayscale(0.2) contrast(1.1);
 }

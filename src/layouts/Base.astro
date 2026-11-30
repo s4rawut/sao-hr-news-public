@@ -9,6 +9,7 @@ import { getSiteInfo, mediaUrl } from "../utils/site-info";
 import { resolveStarterSiteIdentity } from "../utils/site-identity";
 import { bangkokParts } from "../utils/thai-date";
 import { siteTotals } from "../lib/stats";
+import A11yTools from "../components/A11yTools.astro";
 import "../styles/theme.css";
 
 interface Props {
@@ -173,6 +174,14 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>{fullTitle}</title>
+		{/* accessibility choices (A11yTools): applied before the page paints so it does not flash */}
+		<script is:inline>
+			try {
+				var a11y = JSON.parse(localStorage.getItem("hr-a11y") || "{}");
+				if ([-1, 1, 2, 3].indexOf(a11y.font) >= 0) document.documentElement.dataset.a11yFont = String(a11y.font);
+				if (a11y.contrast === "gray" || a11y.contrast === "dark") document.documentElement.dataset.a11yContrast = a11y.contrast;
+			} catch (e) {}
+		</script>
 		<link href="/fonts/k2d.css" rel="stylesheet" />
 		<EmDashHead page={pageCtx} />
 	</head>
@@ -235,6 +244,7 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 					</ul>
 				</nav>
 
+				<A11yTools />
 				<button class="search-toggle" type="button" aria-label="ค้นหาทั้งเว็บไซต์" aria-expanded="false" aria-controls="site-search">
 					<Icon name="search" size={22} />
 					<span>ค้นหา</span>

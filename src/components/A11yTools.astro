@@ -1,0 +1,254 @@
+---
+/**
+ * Accessibility tools beside the search button (top right): text size (5 steps) and display colour
+ * (สีปกติ / ขาวดำ / พื้นดำ ตัวอักษรเหลือง). The choice is kept in the browser (localStorage "hr-a11y")
+ * and put on <html> as data-a11y-font / data-a11y-contrast before the page paints (see A11yInit in
+ * Base.astro); the styles are in styles/theme.css ("Accessibility").
+ */
+import Icon from "./Icon.astro";
+---
+
+<div class="a11y" data-a11y>
+	<button class="a11y-toggle" type="button" aria-label="ปรับการแสดงผลเพื่อการเข้าถึง (ขนาดตัวอักษรและสี)" aria-expanded="false" aria-controls="a11y-panel" title="ปรับขนาดตัวอักษรและสี">
+		<Icon name="access" size={22} />
+		<span class="a11y-toggle-text" aria-hidden="true">ก<small>ก</small></span>
+	</button>
+	<div class="a11y-panel" id="a11y-panel" role="dialog" aria-label="ปรับการแสดงผล" hidden>
+		<p class="a11y-title">ขนาดตัวอักษร</p>
+		<div class="a11y-row" role="group" aria-label="ขนาดตัวอักษร">
+			<button type="button" data-font-step="-1" aria-label="ลดขนาดตัวอักษร">ก-</button>
+			<button type="button" data-font="0" aria-label="ขนาดตัวอักษรปกติ">ก</button>
+			<button type="button" data-font-step="1" aria-label="เพิ่มขนาดตัวอักษร">ก+</button>
+		</div>
+		<p class="a11y-level" aria-live="polite" data-font-level></p>
+		<p class="a11y-title">การแสดงผลสี</p>
+		<div class="a11y-row a11y-colors" role="group" aria-label="การแสดงผลสี">
+			<button type="button" data-contrast="" class="sw-normal"><span>ก</span>สีปกติ</button>
+			<button type="button" data-contrast="gray" class="sw-gray"><span>ก</span>ขาวดำ</button>
+			<button type="button" data-contrast="dark" class="sw-dark"><span>ก</span>พื้นดำ<br />ตัวอักษรเหลือง</button>
+		</div>
+		<button type="button" class="a11y-reset" data-a11y-reset>คืนค่าเริ่มต้น</button>
+	</div>
+</div>
+
+<script>
+	const KEY = "hr-a11y";
+	const FONT_LEVELS = [-1, 0, 1, 2, 3]; // 90% … 137.5%, 0 = ปกติ
+	const LABELS: Record<string, string> = { "-1": "เล็ก", "0": "ปกติ", "1": "ใหญ่", "2": "ใหญ่มาก", "3": "ใหญ่ที่สุด" };
+	type State = { font: number; contrast: string };
+	const read = (): State => {
+		try {
+			const s = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+			return { font: FONT_LEVELS.includes(s.font) ? s.font : 0, contrast: ["gray", "dark"].includes(s.contrast) ? s.contrast : "" };
+		} catch {
+			return { font: 0, contrast: "" };
+		}
+	};
+	const root = document.documentElement;
+	const box = document.querySelector<HTMLElement>("[data-a11y]");
+	const btn = box?.querySelector<HTMLButtonElement>(".a11y-toggle");
+	const panel = box?.querySelector<HTMLElement>(".a11y-panel");
+	const apply = (s: State) => {
+		if (s.font) root.dataset.a11yFont = String(s.font);
+		else delete root.dataset.a11yFont;
+		if (s.contrast) root.dataset.a11yContrast = s.contrast;
+		else delete root.dataset.a11yContrast;
+		try {
+			if (!s.font && !s.contrast) localStorage.removeItem(KEY);
+			else localStorage.setItem(KEY, JSON.stringify(s));
+		} catch {
+			/* private mode */
+		}
+		box?.querySelectorAll<HTMLButtonElement>("[data-contrast]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.contrast === s.contrast)));
+		box?.querySelector("[data-font]")?.setAttribute("aria-pressed", String(s.font === 0));
+		const minus = box?.querySelector<HTMLButtonElement>('[data-font-step="-1"]');
+		const plus = box?.querySelector<HTMLButtonElement>('[data-font-step="1"]');
+		if (minus) minus.disabled = s.font <= FONT_LEVELS[0];
+		if (plus) plus.disabled = s.font >= FONT_LEVELS[FONT_LEVELS.length - 1];
+		const lv = box?.querySelector<HTMLElement>("[data-font-level]");
+		if (lv) lv.textContent = `ขนาดตอนนี้: ${LABELS[String(s.font)]}`;
+		btn?.classList.toggle("is-on", !!(s.font || s.contrast));
+	};
+	let state = read();
+	apply(state);
+	const setOpen = (open: boolean) => {
+		if (!panel || !btn) return;
+		panel.hidden = !open;
+		btn.setAttribute("aria-expanded", String(open));
+	};
+	btn?.addEventListener("click", (e) => {
+		e.stopPropagation();
+		setOpen(panel!.hidden);
+	});
+	panel?.addEventListener("click", (e) => e.stopPropagation());
+	document.addEventListener("click", () => setOpen(false));
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "Escape" && panel && !panel.hidden) {
+			setOpen(false);
+			btn?.focus();
+		}
+	});
+	box?.querySelectorAll<HTMLButtonElement>("[data-font-step]").forEach((b) =>
+		b.addEventListener("click", () => {
+			const i = FONT_LEVELS.indexOf(state.font) + Number(b.dataset.fontStep);
+			state = { ...state, font: FONT_LEVELS[Math.min(FONT_LEVELS.length - 1, Math.max(0, i))] };
+			apply(state);
+		}),
+	);
+	box?.querySelector("[data-font]")?.addEventListener("click", () => apply((state = { ...state, font: 0 })));
+	box?.querySelectorAll<HTMLButtonElement>("[data-contrast]").forEach((b) =>
+		b.addEventListener("click", () => apply((state = { ...state, contrast: b.dataset.contrast ?? "" }))),
+	);
+	box?.querySelector("[data-a11y-reset]")?.addEventListener("click", () => apply((state = { font: 0, contrast: "" })));
+</script>
+
+<style>
+	.a11y {
+		order: 1;
+		position: relative;
+		flex-shrink: 0;
+	}
+	.a11y-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 44px;
+		padding: 0 14px;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		background: #fff;
+		color: var(--color-primary);
+		font: inherit;
+		font-weight: 700;
+		cursor: pointer;
+		transition: border-color 0.15s, background 0.15s;
+	}
+	.a11y-toggle:hover,
+	.a11y-toggle[aria-expanded="true"],
+	.a11y-toggle.is-on {
+		border-color: var(--color-primary);
+		background: var(--color-primary-soft);
+	}
+	.a11y-toggle-text {
+		font-size: 1.05rem;
+		line-height: 1;
+	}
+	.a11y-toggle-text small {
+		font-size: 0.75em;
+	}
+	.a11y-panel {
+		position: absolute;
+		top: calc(100% + 8px);
+		right: 0;
+		z-index: 60;
+		width: 290px;
+		padding: 14px 16px 16px;
+		border: 1px solid var(--color-border);
+		border-radius: 14px;
+		background: #fff;
+		box-shadow: var(--shadow-lg);
+	}
+	.a11y-title {
+		margin: 4px 0 8px;
+		font-size: 0.85rem;
+		font-weight: 700;
+		color: var(--color-text);
+	}
+	.a11y-row {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 6px;
+	}
+	.a11y-row button {
+		min-height: 42px;
+		padding: 6px;
+		border: 1px solid var(--color-border);
+		border-radius: 10px;
+		background: #fff;
+		color: var(--color-text);
+		font: inherit;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.a11y-row button:hover:not(:disabled) {
+		border-color: var(--color-primary);
+	}
+	.a11y-row button:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.a11y-row button[aria-pressed="true"] {
+		border: 2px solid var(--color-primary);
+		color: var(--color-primary);
+	}
+	.a11y-row [data-font-step="-1"] {
+		font-size: 0.85rem;
+	}
+	.a11y-row [data-font-step="1"] {
+		font-size: 1.2rem;
+	}
+	.a11y-level {
+		margin: 6px 0 10px;
+		font-size: 0.78rem;
+		color: var(--color-muted);
+	}
+	.a11y-colors button {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		font-size: 0.72rem;
+		line-height: 1.25;
+	}
+	.a11y-colors button span {
+		display: grid;
+		place-items: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 8px;
+		font-size: 1rem;
+	}
+	.sw-normal span {
+		background: var(--color-primary);
+		color: #fff;
+	}
+	.sw-gray span {
+		background: #555;
+		color: #fff;
+	}
+	.sw-dark span {
+		background: #000;
+		color: #ff0;
+	}
+	.a11y-reset {
+		width: 100%;
+		margin-top: 12px;
+		padding: 8px;
+		border: 0;
+		border-radius: 10px;
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+		font: inherit;
+		font-size: 0.85rem;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	@media (max-width: 600px) {
+		/* phones: the panel spans the screen under the header (the header is its positioned parent) */
+		.a11y {
+			position: static;
+		}
+		.a11y-panel {
+			top: calc(100% - 4px);
+			left: 12px;
+			right: 12px;
+			width: auto;
+		}
+		.a11y-toggle {
+			padding: 0 11px;
+		}
+		.a11y-toggle-text {
+			display: none;
+		}
+	}
+</style>
