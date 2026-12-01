@@ -43,7 +43,6 @@ const seo = getSeoMeta(post, {
 });
 
 // Taxonomy terms are already hydrated onto the entry by getEmDashEntry.
-const tags = post.data.terms?.tag ?? [];
 const categories = post.data.terms?.category ?? [];
 
 // The page shows the title, date and categories, then the text of "Content" (with its pictures in
@@ -261,15 +260,6 @@ const hasText = textBlocks.some((b) => b._type === "image" || (b._type === "bloc
 			)
 		}
 
-		{
-			tags.length > 0 && (
-				<div>
-					{tags.map((t) => (
-						<a href={`/tag/${t.slug}`}>{t.label}</a>
-					))}
-				</div>
-			)
-		}
 	</article>
 
 </Base>

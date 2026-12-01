@@ -128,7 +128,7 @@ const isActive = (url: string) =>
 		: pathname === url ||
 			pathname.startsWith(`${url}/`) ||
 			// คลังข้อมูล (/posts) also covers its category and tag pages
-			(url === "/posts" && (pathname.startsWith("/category/") || pathname.startsWith("/tag/")));
+			(url === "/posts" && (pathname.startsWith("/category/")));
 // A dropdown is highlighted when you're on one of its own pages. Links into a part of the homepage
 // (e.g. "/#news") don't count, so on the homepage only "หน้าหลัก" lights up.
 const groupActive = (item: NavItem) =>

@@ -20,7 +20,7 @@ const defs = taxonomyDefs().map((t) => ({
 			<tbody>
 				{defs.map((t) => (
 					<tr>
-						<td class="title-cell"><a href={`/admin/taxonomies/${t.name}`}>{t.name === "category" ? "หมวดคลังข้อมูล (ประกาศ / คำสั่ง …)" : t.name === "tag" ? "แท็ก" : t.label}</a></td>
+						<td class="title-cell"><a href={`/admin/taxonomies/${t.name}`}>{t.name === "category" ? "หมวดคลังข้อมูล (ประกาศ / คำสั่ง …)" : t.label}</a></td>
 						<td class="small muted">{t.used}</td>
 						<td class="small">{t.n}</td>
 						<td style="text-align: right"><a class="btn sm" href={`/admin/taxonomies/${t.name}`}>แก้ไข</a></td>
