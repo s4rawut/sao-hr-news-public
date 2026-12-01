@@ -273,50 +273,58 @@ a {
 
 /* ---------- Accessibility (components/A11yTools.astro) ----------
    Text size: every size on the site is in rem, so changing the root size scales all text.
-   พื้นดำ ตัวอักษรขาว: high contrast for low vision. */
+   พื้นดำ ตัวอักษรขาว / พื้นดำ ตัวอักษรเหลือง: high contrast for low vision. */
 html[data-a11y-font="-1"] { font-size: 90%; }
 html[data-a11y-font="1"] { font-size: 112.5%; }
 html[data-a11y-font="2"] { font-size: 125%; }
 html[data-a11y-font="3"] { font-size: 137.5%; }
 
-html[data-a11y-contrast="dark"] {
+/* both high-contrast modes: black background, one text colour (--hc) */
+html[data-a11y-contrast="dark"] { --hc: #fff; }
+html[data-a11y-contrast="yellow"] { --hc: #ff0; }
+html[data-a11y-contrast] {
 	--color-bg: #000;
 	--color-surface: #000;
-	--color-text: #fff;
-	--color-muted: #fff;
-	--color-border: #fff;
-	--color-primary: #fff;
-	--color-primary-dark: #fff;
+	--color-text: var(--hc);
+	--color-muted: var(--hc);
+	--color-border: var(--hc);
+	--color-primary: var(--hc);
+	--color-primary-dark: var(--hc);
 	--color-primary-soft: #000;
-	--color-accent: #fff;
+	--color-accent: var(--hc);
 	--color-footer: #000;
 	--color-footer-card: #000;
 	color-scheme: dark;
 }
-html[data-a11y-contrast="dark"] body,
-html[data-a11y-contrast="dark"] body *:not(img):not(video):not(iframe):not(svg):not(svg *):not(canvas) {
+html[data-a11y-contrast] body,
+html[data-a11y-contrast] body *:not(img):not(video):not(iframe):not(svg):not(svg *):not(canvas) {
 	background-color: #000 !important;
 	background-image: none !important;
-	color: #fff !important;
-	border-color: #fff !important;
+	color: var(--hc) !important;
+	border-color: var(--hc) !important;
 	box-shadow: none !important;
 	text-shadow: none !important;
 	-webkit-text-fill-color: currentColor;
 }
-html[data-a11y-contrast="dark"] body a,
-html[data-a11y-contrast="dark"] body a * {
-	color: #fff !important;
+html[data-a11y-contrast] body a,
+html[data-a11y-contrast] body a * {
+	color: var(--hc) !important;
 }
-html[data-a11y-contrast="dark"] body a {
+html[data-a11y-contrast] body a {
 	text-decoration: underline !important;
 }
-html[data-a11y-contrast="dark"] body :focus-visible {
+html[data-a11y-contrast] body :focus-visible {
 	outline: 3px solid #0ff !important;
 	outline-offset: 2px;
 }
-html[data-a11y-contrast="dark"] body input::placeholder {
-	color: #bbb !important;
+html[data-a11y-contrast] body input::placeholder {
+	color: var(--hc) !important;
+	opacity: 0.7;
 }
-html[data-a11y-contrast="dark"] img {
+html[data-a11y-contrast] img {
 	filter: grayscale(0.2) contrast(1.1);
 }
+/* the colour samples in the accessibility panel keep their own colours */
+html[data-a11y-contrast] body .a11y-colors .sw-normal span { background-color: #0f6f87 !important; color: #fff !important; }
+html[data-a11y-contrast] body .a11y-colors .sw-dark span { color: #fff !important; }
+html[data-a11y-contrast] body .a11y-colors .sw-yellow span { color: #ff0 !important; }
