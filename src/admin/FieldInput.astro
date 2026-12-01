@@ -28,6 +28,8 @@ const mediaSrc = media?.meta?.storageKey ? `/_emdash/api/media/file/${media.meta
 const isImg = media && (f.type === "image" || String(media.mimeType ?? "").startsWith("image/"));
 const refTarget = f.validation.targetCollection;
 const refOptions = f.type === "reference" && refTarget ? referenceChoices(refTarget) : [];
+// a repeater column of type "post" (e.g. ประวัติสถานะ → ตามเอกสาร) picks a คลังข้อมูล document by search
+const repPostOptions = f.type === "repeater" && ((f.validation.subFields ?? []) as { type: string }[]).some((x) => x.type === "post") ? referenceChoices("posts") : null;
 const refMax = f.type === "reference" && f.validation.relation
 	? (all<{ m: number | null }>(`SELECT max_children_per_parent m FROM _emdash_relations WHERE slug = ?`, f.validation.relation)[0]?.m ?? null)
 	: null;
@@ -143,7 +145,7 @@ const eventTypes = f.widget === "thai-date:eventtype" ? all<{ title: string }>(`
 				<div class="rte-body" contenteditable="true" data-body data-placeholder="พิมพ์เนื้อหาที่นี่…" id={id}></div>
 			</div>
 		) : f.type === "repeater" ? (
-			<div data-repeater data-subfields={JSON.stringify(f.validation.subFields ?? [])}>
+			<div data-repeater data-subfields={JSON.stringify(f.validation.subFields ?? [])} data-post-options={repPostOptions ? JSON.stringify(repPostOptions) : undefined}>
 				<input type="hidden" name={name} value={Array.isArray(value) ? JSON.stringify(value) : "[]"} data-value />
 				<div class="rep-list" data-list></div>
 				<button type="button" class="btn sm" data-add style="margin-top: 10px"><AdminIcon name="plus" size={14} /> เพิ่มรายการ</button>

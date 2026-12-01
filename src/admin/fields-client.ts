@@ -333,6 +333,7 @@ function initRepeater(root: HTMLElement) {
 	const input = root.querySelector<HTMLInputElement>("[data-value]")!;
 	const list = root.querySelector<HTMLElement>("[data-list]")!;
 	const subs = JSON.parse(root.dataset.subfields || "[]") as Sub[];
+	const postOptions = JSON.parse(root.dataset.postOptions || "[]") as { id: string; title: string; status?: string }[];
 	let items: Record<string, unknown>[] = [];
 	try {
 		items = JSON.parse(input.value || "[]");
@@ -345,6 +346,7 @@ function initRepeater(root: HTMLElement) {
 	};
 	const render = () => {
 		list.innerHTML = "";
+		const dates: HTMLElement[] = [];
 		items.forEach((item, i) => {
 			const box = h("div", { class: "rep-item" });
 			const head = h("div", { class: "rep-head" }, h("span", { text: `รายการที่ ${i + 1}` }));
@@ -405,6 +407,47 @@ function initRepeater(root: HTMLElement) {
 						save();
 					});
 					wrap.append(label, ta);
+				} else if (s.type === "date") {
+					// date in พ.ศ. (same picker as the other date fields); stored as YYYY-MM-DD
+					const inp = h("input", { type: "date" }) as HTMLInputElement;
+					inp.value = typeof v === "string" ? v.slice(0, 10) : "";
+					inp.addEventListener("change", () => {
+						item[s.slug] = inp.value || null;
+						save();
+					});
+					wrap.append(label, inp);
+					dates.push(wrap);
+				} else if (s.type === "post") {
+					// one คลังข้อมูล document, picked with the search box
+					wrap.classList.add("wide");
+					const holder = h("div");
+					const draw = () => {
+						holder.innerHTML = "";
+						const cur = typeof item[s.slug] === "string" ? (item[s.slug] as string) : "";
+						if (cur) {
+							const o = postOptions.find((x) => x.id === cur);
+							const chip = h("div", { class: "ref-chip" }, h("span", { text: o?.title ?? "(ไม่พบเอกสาร — อาจถูกลบไปแล้ว)" }));
+							const rm = h("button", { type: "button", class: "btn sm ghost", text: "เปลี่ยน / เอาออก" });
+							rm.addEventListener("click", () => {
+								item[s.slug] = null;
+								save();
+								draw();
+								holder.querySelector<HTMLInputElement>("input")?.focus();
+							});
+							chip.append(rm);
+							holder.append(chip);
+						} else {
+							const dummy = h("select", { hidden: "" }) as HTMLSelectElement;
+							holder.append(dummy);
+							referenceSearch(holder, dummy, postOptions, () => [], (id) => {
+								item[s.slug] = id;
+								save();
+								draw();
+							});
+						}
+					};
+					draw();
+					wrap.append(label, holder);
 				} else if (s.type === "select" && s.options?.length) {
 					const sel = h("select") as HTMLSelectElement;
 					sel.append(h("option", { value: "", text: "— ไม่ระบุ —" }));
@@ -432,6 +475,7 @@ function initRepeater(root: HTMLElement) {
 			list.append(box);
 		});
 		if (!items.length) list.append(h("p", { class: "muted small", text: "ยังไม่มีรายการ" }));
+		dates.forEach((d) => initThaiDates(d));
 	};
 	root.querySelector("[data-add]")!.addEventListener("click", () => {
 		items.push({});

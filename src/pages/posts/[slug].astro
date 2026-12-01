@@ -5,8 +5,6 @@ import { postDate } from "../../utils/post-date";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import {
 	getEmDashEntry,
-	getEmDashReferences,
-	getEmDashReferencedBy,
 	getSeoMeta,
 	decodeSlug,
 	getSiteSettings,
@@ -15,11 +13,12 @@ import Image from "../../components/cms/Image.astro";
 import PortableText from "../../components/cms/PortableText.astro";
 import Base from "../../layouts/Base.astro";
 import { resolveStarterSiteIdentity } from "../../utils/site-identity";
-import { formatThaiLong } from "../../utils/thai-date";
+import { formatThaiLong, formatThaiShort } from "../../utils/thai-date";
 import Icon from "../../components/Icon.astro";
 import { mediaUrl } from "../../utils/site-info";
 import { docStatus } from "../../utils/doc-status";
 import { pageTotals } from "../../lib/stats";
+import { affectedBy, ownHistory } from "../../utils/doc-history";
 
 const slug = decodeSlug(Astro.params.slug);
 
@@ -105,16 +104,14 @@ const contactName = String(post.data.contact_name ?? "").trim();
 const contactPhone = String(post.data.contact_phone ?? "").trim();
 // "สถานะเอกสาร" (ใช้งาน / ยกเลิก): a badge at the top right of the page
 const status = docStatus(post.data.doc_status);
-// "ยกเลิกโดย" picked on this post, and the posts that picked this one (so this one cancels / replaces them),
-// plus the free-text "รายละเอียดสถานะ": a box above the content, only when one of them is set
-const [{ entries: cancelledBy }, { entries: replaces }] = await Promise.all([
-	getEmDashReferences("posts", post.data.id, "cancelled_by"),
-	getEmDashReferencedBy("posts", post.data.id, "cancelled_by"),
-]);
+// "ประวัติสถานะเอกสาร" of this post, the rows of other posts that name this one, and the free-text
+// "รายละเอียดสถานะ": a box above the content, only when one of them is set
+const history = ownHistory(post.data.status_history);
+const affects = affectedBy(post.data.id);
 const statusNote = String(post.data.status_note ?? "").trim();
 // "เข้าชม … คน": people who opened this page (one per person per day), from the page-view statistics
 const seen = pageTotals(`/posts/${post.id}`);
-const hasRelations = cancelledBy.length > 0 || replaces.length > 0 || statusNote !== "";
+const hasRelations = history.length > 0 || affects.length > 0 || statusNote !== "";
 // text and pictures of "Content"; inserted files are left out here because they are cards below
 const textBlocks = blocks.filter((b) => b._type !== "file");
 const hasText = textBlocks.some((b) => b._type === "image" || (b._type === "block" && JSON.stringify((b as { children?: unknown }).children ?? []).match(/"text":"[^"]*\S/)));
@@ -183,34 +180,46 @@ const hasText = textBlocks.some((b) => b._type === "image" || (b._type === "bloc
 
 		{
 			hasRelations && (
-				<section class="post-rel" aria-label="ความเกี่ยวข้องของเอกสาร">
-					{cancelledBy.length > 0 && (
-						<div class="post-rel-row is-cancelled">
-							<span class="post-rel-label">ยกเลิกโดย</span>
-							<ul>
-								{cancelledBy.map((d) => (
-									<li>
-										<a href={`/posts/${d.id}`}>{d.data.title}</a>
-										{postDate(d) && <span class="post-rel-date">{formatThaiLong(postDate(d)!)}</span>}
-									</li>
-								))}
-							</ul>
-						</div>
-					)}
-					{replaces.length > 0 && (
-						<div class="post-rel-row is-replaces">
-							<span class="post-rel-label">ฉบับนี้ยกเลิก / ใช้แทน</span>
-							<ul>
-								{replaces.map((d) => (
-									<li>
-										<a href={`/posts/${d.id}`}>{d.data.title}</a>
-										{postDate(d) && <span class="post-rel-date">{formatThaiLong(postDate(d)!)}</span>}
-									</li>
-								))}
-							</ul>
-						</div>
-					)}
+				<section class="post-rel" aria-label="สถานะและความเกี่ยวข้องของเอกสาร">
 					{statusNote && <p class="post-rel-note">{statusNote}</p>}
+					{history.length > 0 && (
+						<div class="post-rel-box">
+							<p class="post-rel-head">ประวัติสถานะเอกสาร</p>
+							<ol class="post-rel-list">
+								{history.map((r) => (
+									<li class={`tone-${r.tone}`}>
+										<span class="post-rel-dot" aria-hidden="true"></span>
+										<div>
+											<span class="post-rel-action">{r.action}</span>
+											{r.date && <span class="post-rel-date">{formatThaiShort(new Date(`${r.date}T12:00:00+07:00`))}</span>}
+											{r.doc && (
+												<div class="post-rel-doc">ตาม <a href={r.doc.href}>{r.doc.title}</a></div>
+											)}
+											{r.note && <div class="post-rel-text">{r.note}</div>}
+										</div>
+									</li>
+								))}
+							</ol>
+						</div>
+					)}
+					{affects.length > 0 && (
+						<div class="post-rel-box">
+							<p class="post-rel-head">เอกสารนี้มีผลต่อ</p>
+							<ol class="post-rel-list">
+								{affects.map((r) => (
+									<li class={`tone-${r.tone}`}>
+										<span class="post-rel-dot" aria-hidden="true"></span>
+										<div>
+											<span class="post-rel-action">{r.action}</span>
+											{r.date && <span class="post-rel-date">{formatThaiShort(new Date(`${r.date}T12:00:00+07:00`))}</span>}
+											<div class="post-rel-doc"><a href={r.doc!.href}>{r.doc!.title}</a>{r.doc!.date && <span class="post-rel-date">{formatThaiShort(new Date(r.doc!.date))}</span>}</div>
+											{r.note && <div class="post-rel-text">{r.note}</div>}
+										</div>
+									</li>
+								))}
+							</ol>
+						</div>
+					)}
 				</section>
 			)
 		}
@@ -420,60 +429,109 @@ const hasText = textBlocks.some((b) => b._type === "image" || (b._type === "bloc
 	.post-contact-phone:hover {
 		text-decoration: underline;
 	}
-	/* ยกเลิกโดย / ฉบับนี้ยกเลิก-ใช้แทน / รายละเอียดสถานะ */
+	/* ประวัติสถานะเอกสาร / เอกสารนี้มีผลต่อ / รายละเอียดสถานะ */
 	.post-rel {
 		margin-top: 18px;
 		display: grid;
-		gap: 10px;
+		gap: 12px;
 	}
-	.post-rel-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 14px;
-		align-items: baseline;
-		padding: 12px 16px;
+	.post-rel-box {
+		padding: 14px 18px;
+		border: 1px solid var(--color-border);
 		border-radius: 12px;
-		border-left: 4px solid;
+		background: #fafcfd;
 	}
-	.post-rel-row.is-cancelled {
-		background: #fdecec;
-		border-color: #c62828;
-	}
-	.post-rel-row.is-replaces {
-		background: #e3f4ea;
-		border-color: #13804a;
-	}
-	.post-rel-label {
-		flex-shrink: 0;
+	.post-rel-head {
+		margin: 0 0 10px;
 		font-weight: 700;
-		font-size: 0.9rem;
+		font-size: 0.95rem;
+		color: var(--color-primary);
 	}
-	.is-cancelled .post-rel-label {
-		color: #c62828;
-	}
-	.is-replaces .post-rel-label {
-		color: #13804a;
-	}
-	.post-rel-row ul {
+	.post-rel-list {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		gap: 4px;
-		min-width: 0;
-		flex: 1;
+		gap: 0;
 	}
-	.post-rel-row a {
-		font-weight: 600;
-		color: var(--color-text);
+	.post-rel-list li {
+		position: relative;
+		display: grid;
+		grid-template-columns: 14px 1fr;
+		gap: 10px;
+		padding: 0 0 12px;
 	}
-	.post-rel-row a:hover {
-		color: var(--color-primary);
+	.post-rel-list li:last-child {
+		padding-bottom: 0;
+	}
+	/* the line joining the dots */
+	.post-rel-list li:not(:last-child)::before {
+		content: "";
+		position: absolute;
+		left: 6px;
+		top: 16px;
+		bottom: 0;
+		width: 2px;
+		background: var(--color-border);
+	}
+	.post-rel-dot {
+		width: 14px;
+		height: 14px;
+		margin-top: 4px;
+		border-radius: 50%;
+		background: var(--tone);
+		box-shadow: 0 0 0 3px #fff;
+	}
+	.post-rel-list li {
+		--tone: #5f7480;
+		--tone-bg: #eef1f3;
+	}
+	.post-rel-list li.tone-ok {
+		--tone: #13804a;
+		--tone-bg: #e3f4ea;
+	}
+	.post-rel-list li.tone-cancel {
+		--tone: #c62828;
+		--tone-bg: #fdecec;
+	}
+	.post-rel-list li.tone-partial {
+		--tone: #c25a00;
+		--tone-bg: #fff1e3;
+	}
+	.post-rel-list li.tone-edit {
+		--tone: #1d63c4;
+		--tone-bg: #e6effb;
+	}
+	.post-rel-action {
+		display: inline-block;
+		padding: 2px 10px;
+		border-radius: 999px;
+		background: var(--tone-bg);
+		color: var(--tone);
+		font-size: 0.82rem;
+		font-weight: 700;
 	}
 	.post-rel-date {
 		margin-left: 8px;
 		font-size: 0.8rem;
 		color: var(--color-muted);
+	}
+	.post-rel-doc {
+		margin-top: 4px;
+		font-size: 0.92rem;
+	}
+	.post-rel-doc a {
+		font-weight: 600;
+		color: var(--color-text);
+	}
+	.post-rel-doc a:hover {
+		color: var(--color-primary);
+	}
+	.post-rel-text {
+		margin-top: 2px;
+		font-size: 0.88rem;
+		color: var(--color-muted);
+		white-space: pre-line;
 	}
 	.post-rel-note {
 		margin: 0;
@@ -483,16 +541,5 @@ const hasText = textBlocks.some((b) => b._type === "image" || (b._type === "bloc
 		border-left: 4px solid #5f7480;
 		white-space: pre-line;
 		font-size: 0.92rem;
-	}
-	.post-meta-line {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 14px;
-	}
-	.post-views {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
 	}
 </style>
