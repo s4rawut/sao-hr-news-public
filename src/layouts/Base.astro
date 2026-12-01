@@ -179,7 +179,7 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 			try {
 				var a11y = JSON.parse(localStorage.getItem("hr-a11y") || "{}");
 				if ([-1, 1, 2, 3].indexOf(a11y.font) >= 0) document.documentElement.dataset.a11yFont = String(a11y.font);
-				if (a11y.contrast === "gray" || a11y.contrast === "dark") document.documentElement.dataset.a11yContrast = a11y.contrast;
+				if (a11y.contrast === "dark") document.documentElement.dataset.a11yContrast = a11y.contrast;
 			} catch (e) {}
 		</script>
 		<link href="/fonts/k2d.css" rel="stylesheet" />

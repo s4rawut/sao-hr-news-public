@@ -1,7 +1,7 @@
 ---
 /**
  * Accessibility tools beside the search button (top right): text size (5 steps) and display colour
- * (สีปกติ / ขาวดำ / พื้นดำ ตัวอักษรเหลือง). The choice is kept in the browser (localStorage "hr-a11y")
+ * (สีปกติ / พื้นดำ ตัวอักษรขาว). The choice is kept in the browser (localStorage "hr-a11y")
  * and put on <html> as data-a11y-font / data-a11y-contrast before the page paints (see A11yInit in
  * Base.astro); the styles are in styles/theme.css ("Accessibility").
  */
@@ -24,8 +24,7 @@ import Icon from "./Icon.astro";
 		<p class="a11y-title">การแสดงผลสี</p>
 		<div class="a11y-row a11y-colors" role="group" aria-label="การแสดงผลสี">
 			<button type="button" data-contrast="" class="sw-normal"><span>ก</span>สีปกติ</button>
-			<button type="button" data-contrast="gray" class="sw-gray"><span>ก</span>ขาวดำ</button>
-			<button type="button" data-contrast="dark" class="sw-dark"><span>ก</span>พื้นดำ<br />ตัวอักษรเหลือง</button>
+			<button type="button" data-contrast="dark" class="sw-dark"><span>ก</span>พื้นดำ<br />ตัวอักษรขาว</button>
 		</div>
 		<button type="button" class="a11y-reset" data-a11y-reset>คืนค่าเริ่มต้น</button>
 	</div>
@@ -39,7 +38,7 @@ import Icon from "./Icon.astro";
 	const read = (): State => {
 		try {
 			const s = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-			return { font: FONT_LEVELS.includes(s.font) ? s.font : 0, contrast: ["gray", "dark"].includes(s.contrast) ? s.contrast : "" };
+			return { font: FONT_LEVELS.includes(s.font) ? s.font : 0, contrast: s.contrast === "dark" ? s.contrast : "" };
 		} catch {
 			return { font: 0, contrast: "" };
 		}
@@ -192,6 +191,9 @@ import Icon from "./Icon.astro";
 		font-size: 0.78rem;
 		color: var(--color-muted);
 	}
+	.a11y-colors {
+		grid-template-columns: repeat(2, 1fr);
+	}
 	.a11y-colors button {
 		display: flex;
 		flex-direction: column;
@@ -212,13 +214,9 @@ import Icon from "./Icon.astro";
 		background: var(--color-primary);
 		color: #fff;
 	}
-	.sw-gray span {
-		background: #555;
-		color: #fff;
-	}
 	.sw-dark span {
 		background: #000;
-		color: #ff0;
+		color: #fff;
 	}
 	.a11y-reset {
 		width: 100%;
