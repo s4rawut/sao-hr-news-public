@@ -188,8 +188,14 @@ function initReference(root: HTMLElement) {
 	const input = root.querySelector<HTMLInputElement>("[data-value]")!;
 	const picked = root.querySelector<HTMLElement>("[data-picked]")!;
 	const add = root.querySelector<HTMLSelectElement>("[data-add-ref]")!;
-	const options = JSON.parse(root.dataset.options || "[]") as { id: string; title: string }[];
+	const options = JSON.parse(root.dataset.options || "[]") as { id: string; title: string; status?: string }[];
 	const max = Number(root.dataset.max) || 0;
+	// long lists (e.g. "ยกเลิกโดย" over all คลังข้อมูล documents): a search box instead of the drop-down
+	const search = options.length > 12 ? referenceSearch(root, add, options, () => ids, (id) => {
+		if (!ids.includes(id)) ids.push(id);
+		render();
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	}) : undefined;
 	let ids = input.value ? input.value.split(",").filter(Boolean) : [];
 	const render = () => {
 		input.value = ids.join(",");
@@ -214,7 +220,8 @@ function initReference(root: HTMLElement) {
 			);
 			picked.append(chip);
 		});
-		add.hidden = max > 0 && ids.length >= max;
+		add.hidden = !!search || (max > 0 && ids.length >= max);
+		if (search) search.hidden = max > 0 && ids.length >= max;
 		for (const opt of add.options) if (opt.value) opt.disabled = ids.includes(opt.value);
 	};
 	add.addEventListener("change", () => {
@@ -224,6 +231,98 @@ function initReference(root: HTMLElement) {
 		input.dispatchEvent(new Event("change", { bubbles: true }));
 	});
 	render();
+}
+
+/**
+ * Search box for a reference field: type part of the title (or a number such as 529/2569), pick a
+ * result with the mouse or ↑ ↓ Enter. Already-picked entries and the entry being edited are left out.
+ */
+function referenceSearch(
+	root: HTMLElement,
+	select: HTMLSelectElement,
+	options: { id: string; title: string; status?: string }[],
+	picked: () => string[],
+	pick: (id: string) => void,
+): HTMLElement {
+	const self = location.pathname.split("/").pop() ?? "";
+	const norm = (t: string) => t.toLowerCase().normalize("NFC").replace(/\s+/g, " ").trim();
+	const index = options.filter((o) => o.id !== self).map((o) => ({ ...o, key: norm(o.title) }));
+	const wrap = h("div", { class: "ref-search" });
+	const box = h("input", { type: "search", class: "input", placeholder: "พิมพ์ค้นหา เช่น ชื่อเรื่อง หรือเลขที่ 529/2569…", autocomplete: "off" }) as HTMLInputElement;
+	if (select.id) {
+		box.id = select.id;
+		select.removeAttribute("id");
+	}
+	box.setAttribute("role", "combobox");
+	box.setAttribute("aria-expanded", "false");
+	box.setAttribute("aria-autocomplete", "list");
+	const list = h("ul", { class: "ref-results", role: "listbox" });
+	list.hidden = true;
+	wrap.append(box, list);
+	select.after(wrap);
+	let results: typeof index = [];
+	let active = 0;
+	const show = () => {
+		const words = norm(box.value).split(" ").filter(Boolean);
+		const taken = picked();
+		results = index.filter((o) => !taken.includes(o.id) && words.every((w) => o.key.includes(w))).slice(0, 30);
+		list.innerHTML = "";
+		active = 0;
+		if (!words.length && document.activeElement !== box) {
+			list.hidden = true;
+			box.setAttribute("aria-expanded", "false");
+			return;
+		}
+		if (!results.length) list.append(h("li", { class: "ref-none", text: "ไม่พบรายการที่ตรงกับคำค้น" }));
+		results.forEach((o, i) => {
+			const li = h("li", { role: "option", text: o.title + (o.status && o.status !== "published" ? " (ร่าง)" : "") });
+			li.addEventListener("mousedown", (e) => {
+				e.preventDefault();
+				choose(i);
+			});
+			list.append(li);
+		});
+		const more = index.length - picked().length > results.length && results.length === 30;
+		if (more) list.append(h("li", { class: "ref-none", text: "แสดง 30 รายการแรก — พิมพ์เพิ่มเพื่อให้แคบลง" }));
+		mark();
+		list.hidden = false;
+		box.setAttribute("aria-expanded", "true");
+	};
+	const mark = () =>
+		[...list.querySelectorAll<HTMLLIElement>('li[role="option"]')].forEach((li, i) => {
+			li.classList.toggle("active", i === active);
+			if (i === active) li.scrollIntoView({ block: "nearest" });
+		});
+	const choose = (i: number) => {
+		const o = results[i];
+		if (!o) return;
+		pick(o.id);
+		box.value = "";
+		list.hidden = true;
+		box.setAttribute("aria-expanded", "false");
+	};
+	box.addEventListener("input", show);
+	box.addEventListener("focus", show);
+	box.addEventListener("blur", () => setTimeout(() => {
+		list.hidden = true;
+		box.setAttribute("aria-expanded", "false");
+	}, 100));
+	box.addEventListener("keydown", (e) => {
+		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+			e.preventDefault();
+			if (list.hidden) show();
+			active = Math.max(0, Math.min(results.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+			mark();
+		} else if (e.key === "Enter") {
+			e.preventDefault(); // never submit the whole form from here
+			if (!list.hidden) choose(active);
+		} else if (e.key === "Escape") {
+			list.hidden = true;
+			box.setAttribute("aria-expanded", "false");
+		}
+	});
+	void root;
+	return wrap;
 }
 
 /* ===================== repeater ===================== */
