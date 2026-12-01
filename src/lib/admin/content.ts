@@ -37,6 +37,8 @@ export interface ListOptions {
 	page?: number;
 	perPage?: number;
 	sort?: string;
+	/** คลังข้อมูล: only entries with this "สถานะเอกสาร" */
+	docStatus?: string;
 }
 
 export function listEntries(def: CollectionDef, opts: ListOptions = {}) {
@@ -51,6 +53,12 @@ export function listEntries(def: CollectionDef, opts: ListOptions = {}) {
 		where.push(`status = ?`);
 		params.push(opts.status);
 	}
+	// คลังข้อมูล "สถานะเอกสาร" (doc_status): shown and changeable in the list, and a filter
+	const hasDocStatus = def.fields.some((f) => f.slug === "doc_status");
+	if (hasDocStatus && opts.docStatus) {
+		where.push(opts.docStatus === "ไม่แสดง" ? `coalesce(nullif(doc_status, ''), 'ไม่แสดง') = 'ไม่แสดง'` : `doc_status = ?`);
+		if (opts.docStatus !== "ไม่แสดง") params.push(opts.docStatus);
+	}
 	const perPage = opts.perPage ?? 30;
 	const page = Math.max(1, opts.page ?? 1);
 	const total = get<{ n: number }>(`SELECT count(*) AS n FROM ${table(def)} WHERE ${where.join(" AND ")}`, ...params)!.n;
@@ -62,7 +70,7 @@ export function listEntries(def: CollectionDef, opts: ListOptions = {}) {
 				? `coalesce(sort_order, 999999) ASC, created_at DESC`
 				: `updated_at DESC`;
 	const rows = all<Row>(
-		`SELECT id, slug, status, created_at, updated_at, published_at, draft_revision_id, ${ident(tcol)} AS _title
+		`SELECT id, slug, status, created_at, updated_at, published_at, draft_revision_id, ${ident(tcol)} AS _title${hasDocStatus ? ", doc_status" : ""}
 		 FROM ${table(def)} WHERE ${where.join(" AND ")} ORDER BY ${order}, id DESC LIMIT ? OFFSET ?`,
 		...params,
 		perPage,
@@ -361,6 +369,19 @@ export function saveEntry(def: CollectionDef, id: string | null, form: FormData,
 		touch();
 		return { id: entryId, created: !existing };
 	});
+}
+
+/** Choices of the "สถานะเอกสาร" field (doc_status), or [] when the collection has none. */
+export function docStatusOptions(def: CollectionDef): string[] {
+	const f = def.fields.find((x) => x.slug === "doc_status");
+	return f ? (((f.validation.options as string[] | undefined) ?? []).filter(Boolean)) : [];
+}
+
+/** Change only "สถานะเอกสาร" of one entry (from the list page); nothing else is touched. */
+export function setDocStatus(def: CollectionDef, id: string, value: string) {
+	if (!docStatusOptions(def).includes(value)) throw new Error("สถานะเอกสารไม่ถูกต้อง");
+	run(`UPDATE ${table(def)} SET doc_status = ?, updated_at = ?, version = coalesce(version, 1) + 1 WHERE id = ? AND deleted_at IS NULL`, value, nowIso(), id);
+	touch();
 }
 
 export function trashEntry(def: CollectionDef, id: string) {

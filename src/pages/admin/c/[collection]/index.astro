@@ -3,7 +3,7 @@ import AdminLayout from "../../../../admin/AdminLayout.astro";
 import AdminIcon from "../../../../admin/AdminIcon.astro";
 import { collectionLabel, SINGLETONS } from "../../../../admin/nav";
 import { getCollectionDef } from "../../../../lib/cms/schema";
-import { duplicateEntry, listEntries, purgeEntry, restoreEntry, trashEntry } from "../../../../lib/admin/content";
+import { docStatusOptions, duplicateEntry, listEntries, purgeEntry, restoreEntry, setDocStatus, trashEntry } from "../../../../lib/admin/content";
 import { audit } from "../../../../lib/admin/auth";
 import { setFlash, thaiDateTime } from "../../../../admin/flash";
 
@@ -27,6 +27,9 @@ if (Astro.request.method === "POST") {
 			if (user.role < 40) throw new Error("ไม่มีสิทธิ์ลบถาวร");
 			purgeEntry(def, id);
 			setFlash(Astro.cookies, "ok", "ลบถาวรแล้ว");
+		} else if (action === "doc_status") {
+			setDocStatus(def, id, String(form.get("doc_status") ?? ""));
+			setFlash(Astro.cookies, "ok", `เปลี่ยนสถานะเอกสารเป็น "${String(form.get("doc_status"))}" แล้ว`);
 		} else if (action === "duplicate") {
 			const newId = duplicateEntry(def, id, user.id);
 			audit(user.id, "content.duplicate", def.slug, newId);
@@ -45,12 +48,15 @@ const status = Astro.url.searchParams.get("status") ?? "";
 const trash = Astro.url.searchParams.get("view") === "trash";
 const sort = Astro.url.searchParams.get("sort") ?? (def.fields.some((f) => f.slug === "sort_order") ? "order" : "");
 const page = Number(Astro.url.searchParams.get("page") ?? 1);
-const list = listEntries(def, { q, status, trash, page, sort });
+// คลังข้อมูล: "สถานะเอกสาร" column (change it right in the list) and filter
+const docOptions = docStatusOptions(def);
+const docStatus = docOptions.includes(Astro.url.searchParams.get("doc") ?? "") ? Astro.url.searchParams.get("doc")! : "";
+const list = listEntries(def, { q, status, trash, page, sort, docStatus });
 if (SINGLETONS.has(def.slug) && !trash && list.total === 1 && !q) return Astro.redirect(`${base}/${list.rows[0].id}`, 302);
 const label = collectionLabel(def);
 const hasSort = def.fields.some((f) => f.slug === "sort_order");
 const qs = (o: Record<string, string | number>) => {
-	const p = new URLSearchParams({ ...(q && { q }), ...(status && { status }), ...(trash && { view: "trash" }), ...(sort && { sort }), ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) });
+	const p = new URLSearchParams({ ...(q && { q }), ...(status && { status }), ...(docStatus && { doc: docStatus }), ...(trash && { view: "trash" }), ...(sort && { sort }), ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) });
 	return `?${p}`;
 };
 ---
@@ -74,6 +80,12 @@ const qs = (o: Record<string, string | number>) => {
 					<option value="draft" selected={status === "draft"}>ฉบับร่าง</option>
 				</select>
 			)}
+			{!trash && docOptions.length > 0 && (
+				<select name="doc" onchange="this.form.submit()" aria-label="สถานะเอกสาร">
+					<option value="">สถานะเอกสาร: ทั้งหมด</option>
+					{docOptions.map((o) => <option value={o} selected={docStatus === o}>สถานะเอกสาร: {o}</option>)}
+				</select>
+			)}
 			<select name="sort" onchange="this.form.submit()">
 				<option value="" selected={sort === ""}>แก้ไขล่าสุดก่อน</option>
 				<option value="title" selected={sort === "title"}>เรียงตามชื่อ</option>
@@ -91,7 +103,7 @@ const qs = (o: Record<string, string | number>) => {
 			<div class="table-wrap">
 				<table class="list">
 					<thead>
-						<tr><th>ชื่อ</th><th>สถานะ</th><th>เผยแพร่เมื่อ</th><th>แก้ไขเมื่อ</th><th></th></tr>
+						<tr><th>ชื่อ</th><th>สถานะ</th>{docOptions.length > 0 && <th>สถานะเอกสาร</th>}<th>เผยแพร่เมื่อ</th><th>แก้ไขเมื่อ</th><th></th></tr>
 					</thead>
 					<tbody>
 						{list.rows.map((r) => (
@@ -104,6 +116,22 @@ const qs = (o: Record<string, string | number>) => {
 									<span class:list={["badge", r.status === "published" ? "published" : "draft"]}>{r.status === "published" ? "เผยแพร่" : "ฉบับร่าง"}</span>
 									{r.draft_revision_id ? <span class="badge warn" title="มีการแก้ไขที่ยังไม่เผยแพร่ (จาก EmDash)">มีร่างค้าง</span> : null}
 								</td>
+								{docOptions.length > 0 && (
+									<td>
+										{trash ? (
+											<span class="small">{String(r.doc_status || "ไม่แสดง")}</span>
+										) : (
+											<form method="post" class="doc-status-form">
+												<input type="hidden" name="_action" value="doc_status" />
+												<input type="hidden" name="id" value={String(r.id)} />
+												<select name="doc_status" onchange="this.form.submit()" aria-label="สถานะเอกสาร" data-doc-status={String(r.doc_status || "ไม่แสดง")}>
+													{docOptions.map((o) => <option selected={o === (r.doc_status || "ไม่แสดง")}>{o}</option>)}
+												</select>
+												<noscript><button class="btn sm" type="submit">บันทึก</button></noscript>
+											</form>
+										)}
+									</td>
+								)}
 								<td class="muted small">{thaiDateTime(r.published_at)}</td>
 								<td class="muted small">{thaiDateTime(r.updated_at)}</td>
 								<td style="white-space: nowrap; text-align: right">
@@ -137,3 +165,27 @@ const qs = (o: Record<string, string | number>) => {
 		</nav>
 	)}
 </AdminLayout>
+
+<style>
+	.doc-status-form {
+		margin: 0;
+	}
+	.doc-status-form select {
+		width: auto;
+		min-width: 110px;
+		padding: 4px 8px;
+		font-size: 0.82rem;
+		font-weight: 700;
+		border-radius: 999px;
+	}
+	.doc-status-form select[data-doc-status="ใช้งาน"] {
+		background: #e3f4ea;
+		color: #13804a;
+		border-color: #13804a;
+	}
+	.doc-status-form select[data-doc-status="ยกเลิก"] {
+		background: #fdecec;
+		color: #c62828;
+		border-color: #c62828;
+	}
+</style>
