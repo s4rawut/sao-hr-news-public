@@ -1,8 +1,9 @@
 import type { AstroCookies } from "astro";
+import { BASE } from "../utils/base";
 
 /** A one-time message shown at the top of the next admin page. */
 export function setFlash(cookies: AstroCookies, kind: "ok" | "error", text: string) {
-	cookies.set("hr_flash", encodeURIComponent(JSON.stringify({ kind, text })), { path: "/admin", httpOnly: true, sameSite: "lax", maxAge: 60 });
+	cookies.set("hr_flash", encodeURIComponent(JSON.stringify({ kind, text })), { path: `${BASE}/admin`, httpOnly: true, sameSite: "lax", maxAge: 60 });
 }
 
 export const thaiDateTime = (v: unknown) => {

@@ -154,6 +154,8 @@ export function loadEntry(def: CollectionDef, id: string | null): EditableEntry 
 
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
 
+const lf = (t: string) => t.replace(/\r\n/g, "\n");
+
 /** How a stored date shows in the form (date widget: day only; otherwise minutes). */
 export function dateInputValue(v: unknown, dateOnly: boolean): string {
 	if (!v) return "";
@@ -224,7 +226,8 @@ function readField(f: FieldDef, form: FormData, before: unknown): unknown {
 		default:
 			if (raw === "") return before === "" ? "" : null;
 			// keep spaces as typed when the text is otherwise the same as before
-			return typeof before === "string" && before.trim() === raw ? before : rawUntrimmed;
+			// (browsers send line breaks as CRLF; they are stored as plain "\n")
+			return typeof before === "string" && lf(before).trim() === lf(raw) ? before : lf(rawUntrimmed);
 	}
 }
 

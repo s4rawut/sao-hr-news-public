@@ -32,10 +32,15 @@ const ITEM_ICONS: Record<string, string> = {
 	sao_offices: "building",
 	audit_orders: "briefcase",
 	audit_offices: "building",
+	portal_info: "info",
+	portal_units: "building",
+	portal_executives: "user",
+	portal_banners: "layout",
 };
 const itemIcon = (slug: string) => ITEM_ICONS[slug] ?? "file";
 
 const GROUP_ICONS: Record<string, string> = {
+	"หน้าแรก HR SAO (หน้ารวม)": "home",
 	"หน้าแรกและข่าว": "news",
 	"หน้าเว็บและเอกสาร": "doc",
 	"เกี่ยวกับเรา / โครงสร้าง": "sitemap",
@@ -43,6 +48,7 @@ const GROUP_ICONS: Record<string, string> = {
 };
 
 const GROUPS: { label: string; slugs: string[] }[] = [
+	{ label: "หน้าแรก HR SAO (หน้ารวม)", slugs: ["portal_info", "portal_units", "portal_executives", "portal_banners"] },
 	{ label: "หน้าแรกและข่าว", slugs: ["site_info", "posts", "recruitments", "recruit_statuses", "events", "event_types", "quick_links", "entry_banners"] },
 	{ label: "หน้าเว็บและเอกสาร", slugs: ["pages", "forms", "infographics"] },
 	{ label: "เกี่ยวกับเรา / โครงสร้าง", slugs: ["about_tabs", "structure_tabs", "directors", "executives", "org_units", "staff_groups", "seat_plans", "sao_offices"] },
@@ -70,4 +76,4 @@ export function navGroups() {
 }
 
 /** Collections with exactly one entry meant to exist (site settings style). */
-export const SINGLETONS = new Set(["site_info"]);
+export const SINGLETONS = new Set(["site_info", "portal_info"]);

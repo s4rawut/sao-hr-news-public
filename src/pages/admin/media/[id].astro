@@ -4,6 +4,7 @@ import AdminIcon from "../../../admin/AdminIcon.astro";
 import { deleteMedia, getMedia, mediaUsage, updateMedia } from "../../../lib/admin/media";
 import { mediaFileUrl } from "../../../lib/cms/media";
 import { audit } from "../../../lib/admin/auth";
+import { withBase } from "../../../utils/base";
 import { setFlash, thaiDateTime } from "../../../admin/flash";
 
 const m = getMedia(Astro.params.id ?? "");
@@ -27,7 +28,7 @@ if (Astro.request.method === "POST") {
 	return Astro.redirect(`/admin/media/${m.id}`, 303);
 }
 const url = mediaFileUrl(m.storage_key);
-const full = new URL(url, Astro.url.origin).href;
+const full = new URL(withBase(url), Astro.url.origin).href;
 ---
 
 <AdminLayout title={m.filename} active="media" subtitle="ไฟล์ในคลัง">

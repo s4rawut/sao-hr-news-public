@@ -1,5 +1,6 @@
 ---
 /** Frame of every admin page: sidebar (collections, media, menus …), top bar, flash message. */
+import { BASE } from "../utils/base";
 import "./admin.css";
 import AdminIcon from "./AdminIcon.astro";
 import { navGroups } from "./nav";
@@ -20,7 +21,7 @@ const settings = await getSiteSettings();
 const siteTitle = (settings.title as string) || "เว็บไซต์";
 const groups = navGroups();
 const flash = Astro.cookies.get("hr_flash")?.value;
-if (flash) Astro.cookies.delete("hr_flash", { path: "/admin" });
+if (flash) Astro.cookies.delete("hr_flash", { path: `${BASE}/admin` });
 let flashMsg: { kind: string; text: string } | undefined;
 try {
 	flashMsg = flash ? JSON.parse(decodeURIComponent(flash)) : undefined;

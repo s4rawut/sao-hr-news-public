@@ -6,6 +6,7 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { AstroCookies } from "astro";
 import { get, nowIso, run, ulid } from "../cms/db";
+import { BASE } from "../../utils/base";
 
 export const ROLES = { CONTRIBUTOR: 20, AUTHOR: 30, EDITOR: 40, ADMIN: 50 } as const;
 export const ROLE_LABELS: Record<number, string> = {
@@ -26,7 +27,7 @@ export interface AdminUser {
 	disabled: number;
 }
 
-const SESSION_COOKIE = "hr_admin";
+export const SESSION_COOKIE = "hr_admin";
 const SESSION_DAYS = 14;
 const DEV_ACCOUNT = "dev@emdash.local";
 export const MIN_PASSWORD = 8;
@@ -126,12 +127,12 @@ export function createSession(cookies: AstroCookies, userId: string, secure: boo
 	const u = get<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE id = ?`, userId);
 	const exp = Date.now() + SESSION_DAYS * 86_400_000;
 	const payload = `${userId}.${exp}.${passwordStamp(u?.password_hash ?? null)}`;
-	cookies.set(SESSION_COOKIE, `${payload}.${sign(payload)}`, { path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: SESSION_DAYS * 86_400 });
+	cookies.set(SESSION_COOKIE, `${payload}.${sign(payload)}`, { path: BASE, httpOnly: true, sameSite: "lax", secure, maxAge: SESSION_DAYS * 86_400 });
 	run(`UPDATE users SET updated_at = ? WHERE id = ?`, nowIso(), userId);
 }
 
 export function clearSession(cookies: AstroCookies) {
-	cookies.delete(SESSION_COOKIE, { path: "/" });
+	cookies.delete(SESSION_COOKIE, { path: BASE });
 }
 
 export function currentUser(cookies: AstroCookies): AdminUser | null {

@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { all, get, getDb, run } from "./cms/db";
+import { PORTAL_PATH, stripBase } from "../utils/base";
 import { bangkokParts } from "../utils/thai-date";
 
 export const SITE = "*";
@@ -29,7 +30,7 @@ export function normalizePath(raw: string): string | null {
 	} catch {
 		/* keep as sent */
 	}
-	p = p.normalize("NFC");
+	p = stripBase(p.normalize("NFC"));
 	if (!p.startsWith("/") || p.length > 300 || /[\s<>"]/.test(p)) return null;
 	if (p.length > 1) p = p.replace(/\/+$/, "");
 	if (/^\/(admin|api|_emdash|files|_astro|fonts|images|vendor)(\/|$)/.test(p)) return null;
@@ -82,7 +83,8 @@ export function recordView(rawPath: string, title: string | undefined, vid: stri
 			db.exec("COMMIT");
 			return false;
 		}
-		for (const p of [path, SITE]) {
+		// the landing page has its own row and is left out of the สบท. site's totals
+		for (const p of path === PORTAL_PATH ? [path] : [path, SITE]) {
 			const isNew = Number(run(`INSERT OR IGNORE INTO _hr_page_seen (day, path, vid) VALUES (?, ?, ?)`, day, p, vid).changes) > 0;
 			run(
 				`INSERT INTO _hr_page_views (day, path, views, visitors) VALUES (?, ?, 1, ?)
@@ -177,6 +179,7 @@ export function pageRows(from: string, to: string): PageRow[] {
 
 /** The menu / part of the site a path belongs to. */
 const SECTIONS: [RegExp, string][] = [
+	[/^\/hr-portal$/, "หน้าแรก HR SAO (หน้ารวม)"],
 	[/^\/$/, "หน้าแรก"],
 	[/^\/(posts|category|tag)(\/|$)/, "คลังข้อมูล"],
 	[/^\/recruitments(\/|$)/, "ข่าวรับสมัครสอบ"],

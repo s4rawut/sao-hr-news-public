@@ -23,10 +23,17 @@ node scripts/apply-patches.mjs                            # database patches in 
 | `src/pages/admin/` | admin pages (list / edit any collection, media, menus, categories, users, settings) |
 | `src/admin/` | admin layout, CSS, field widgets (`FieldInput.astro`, `fields-client.ts`) |
 | `src/lib/cms/home-layout.ts` | homepage arrangement (order / shown / width) in options `hr:home_layout`, edited at /admin/home |
+| `src/utils/base.ts` | the สบท. site lives under `/hrmsao`; `/` is the landing page `src/pages/hr-portal.astro` |
 | `src/middleware.ts` | serves uploads at `/_emdash/api/media/file/<key>`, guards `/admin` |
 | `patches/` | SQL patches applied once on container start (see patches/README.md) |
 
 ## Rules
+
+- Write site paths without the prefix (`/posts/x`, `/admin`) in pages, redirects and content:
+  `scripts/public-origin.mjs` removes `/hrmsao` from requests and the middleware adds it to the HTML
+  and to redirects. Browser scripts (`fetch`, built HTML), cookies (`path: BASE`) and full addresses must
+  use `withBase()` / `BASE`; JSON is not rewritten. CSS files use relative `url(…)`. The server must
+  run with `--import ./scripts/public-origin.mjs` (npm scripts and the Dockerfile do).
 
 - Collections and fields are defined in `_emdash_collections` / `_emdash_fields`; the admin builds its
   forms from them. Add a field = a patch that adds the column to `ec_<collection>` and a row in

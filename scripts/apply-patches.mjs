@@ -1,6 +1,6 @@
 // Apply patches/*.sql to ./data.db once each (see patches/README.md). Run from the folder holding data.db.
 // Usage: node apply-patches.mjs [patches-dir]
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +18,12 @@ const done = new Set(db.prepare("SELECT name FROM _hr_patches").all().map((r) =>
 let applied = 0;
 for (const f of files) {
 	if (done.has(f)) continue;
+	// pictures that come with a patch: patches/uploads/<patch name>/ → ./uploads (never over an existing file)
+	const files = join(dir, "uploads", f.replace(/\.sql$/, ""));
+	if (existsSync(files)) {
+		mkdirSync("uploads", { recursive: true });
+		for (const n of readdirSync(files)) if (!existsSync(join("uploads", n))) copyFileSync(join(files, n), join("uploads", n));
+	}
 	db.exec("BEGIN");
 	try {
 		db.exec(readFileSync(join(dir, f), "utf8"));

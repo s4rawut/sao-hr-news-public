@@ -6,6 +6,10 @@
 //    uses FALLBACK_SITE_URL, if set
 // Astro then only trusts domains listed in astro.config.mjs security.allowedDomains.
 // EMDASH_SITE_URL, when set, still wins over all of this.
+//
+// It also takes /hrmsao (src/utils/base.ts) off the address: the สบท. site is served under that path
+// while its pages keep their plain paths. x-hr-base tells src/middleware.ts that it was there; a
+// reverse proxy that removes the prefix itself can say so with "X-Forwarded-Prefix: /hrmsao".
 import http from "node:http";
 
 const fallback = URL.canParse(process.env.FALLBACK_SITE_URL || "") ? new URL(process.env.FALLBACK_SITE_URL) : null;
@@ -15,6 +19,9 @@ const isLocalOrIp = (host) => {
 	const name = host.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
 	return name === "localhost" || /^[\d.]+$/.test(name) || name.includes(":");
 };
+
+const BASE = "/hrmsao";
+const BASE_HEADER = "x-hr-base";
 
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, req, ...rest) {
@@ -26,6 +33,15 @@ http.Server.prototype.emit = function (event, req, ...rest) {
 		} else if (fallback) {
 			h["x-forwarded-host"] = fallback.host;
 			h["x-forwarded-proto"] = fallback.protocol.replace(":", "");
+		}
+		delete h[BASE_HEADER]; // never taken from outside
+		const url = req.url ?? "/";
+		const rest = url.startsWith(BASE) ? url.slice(BASE.length) : null;
+		if (rest !== null && /^([/?#]|$)/.test(rest)) {
+			h[BASE_HEADER] = rest.startsWith("/") ? "1" : "bare";
+			req.url = "/" + rest.replace(/^\/+/, "");
+		} else if (first(h["x-forwarded-prefix"])?.replace(/\/+$/, "") === BASE) {
+			h[BASE_HEADER] = "1";
 		}
 	}
 	return emit.call(this, event, req, ...rest);

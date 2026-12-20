@@ -30,6 +30,7 @@ import Icon from "./Icon.astro";
 </dialog>
 
 <script>
+	import { stripBase, withBase } from "../utils/base";
 	const dialog = document.querySelector<HTMLDialogElement>("[data-file-preview]");
 	if (dialog) {
 		const title = dialog.querySelector<HTMLElement>("[data-fp-title]")!;
@@ -69,8 +70,8 @@ import Icon from "./Icon.astro";
 		};
 		let pdfjs: Promise<PdfJs> | undefined;
 		const loadPdfJs = () =>
-			(pdfjs ??= (import(/* @vite-ignore */ new URL("/vendor/pdfjs/pdf.min.mjs", location.origin).href) as Promise<PdfJs>).then((m) => {
-				m.GlobalWorkerOptions.workerSrc = new URL("/vendor/pdfjs/pdf.worker.min.mjs", location.origin).href;
+			(pdfjs ??= (import(/* @vite-ignore */ new URL(withBase("/vendor/pdfjs/pdf.min.mjs"), location.origin).href) as Promise<PdfJs>).then((m) => {
+				m.GlobalWorkerOptions.workerSrc = new URL(withBase("/vendor/pdfjs/pdf.worker.min.mjs"), location.origin).href;
 				return m;
 			}));
 		let currentDoc: { destroy: () => unknown } | undefined;
@@ -163,7 +164,7 @@ import Icon from "./Icon.astro";
 			hint.hidden = kind !== "link";
 			// New tab = the browser's full PDF viewer (thumbnails, zoom, print), named after the document.
 			const openUrl = new URL(open ?? view ?? "#", location.href);
-			if (kind === "pdf" && openUrl.pathname.startsWith("/files/pdf/") && !openUrl.searchParams.has("name") && previewTitle)
+			if (kind === "pdf" && stripBase(openUrl.pathname).startsWith("/files/pdf/") && !openUrl.searchParams.has("name") && previewTitle)
 				openUrl.searchParams.set("name", `${previewTitle}.pdf`);
 			openUrl.hash = "";
 			openBtn.href = openUrl.href;
@@ -188,7 +189,7 @@ import Icon from "./Icon.astro";
 				return false;
 			}
 			if (u.origin !== location.origin) return false;
-			return u.pathname.startsWith("/files/pdf/") || /\.pdf$/i.test(u.pathname);
+			return stripBase(u.pathname).startsWith("/files/pdf/") || /\.pdf$/i.test(u.pathname);
 		};
 		const labelOf = (a: HTMLAnchorElement, u: URL) => {
 			const own = a.dataset.previewTitle || a.getAttribute("aria-label") || a.title;
@@ -217,12 +218,13 @@ import Icon from "./Icon.astro";
 			if (!pdfLink(a)) return;
 			e.preventDefault();
 			const u = new URL(a.href, location.href);
-			const key = u.pathname.startsWith("/files/pdf/") ? u.pathname.slice("/files/pdf/".length) : "";
+			const path = stripBase(u.pathname);
+			const key = path.startsWith("/files/pdf/") ? path.slice("/files/pdf/".length) : "";
 			const name = labelOf(a, u);
 			a.dataset.previewKind = "pdf";
 			a.dataset.previewView = u.href;
 			a.dataset.previewOpen = u.href;
-			a.dataset.previewDownload = key ? `/_emdash/api/media/file/${key}` : u.href;
+			a.dataset.previewDownload = key ? withBase(`/_emdash/api/media/file/${key}`) : u.href;
 			a.dataset.previewName = `${name.replace(/[\\/:*?"<>|]+/g, " ").trim()}.pdf`;
 			a.dataset.previewTitle = name;
 			show(a);

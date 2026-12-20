@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { randomBytes } from "node:crypto";
 import { recordView } from "../../lib/stats";
+import { BASE } from "../../utils/base";
 
 /**
  * One page view, sent by every public page after it loads (Base.astro). Body: {"p": path, "t": title}.
@@ -23,7 +24,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 	if (!/^[A-Za-z0-9_-]{16,64}$/.test(vid)) {
 		vid = randomBytes(16).toString("base64url");
 	}
-	cookies.set("hr_vid", vid, { path: "/", maxAge: 365 * 24 * 3600, sameSite: "lax", httpOnly: true });
+	cookies.set("hr_vid", vid, { path: BASE, maxAge: 365 * 24 * 3600, sameSite: "lax", httpOnly: true });
 	recordView(body.p, typeof body.t === "string" ? body.t : undefined, vid);
 	return done();
 };

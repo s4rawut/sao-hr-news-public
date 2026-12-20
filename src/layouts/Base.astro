@@ -10,6 +10,7 @@ import { resolveStarterSiteIdentity } from "../utils/site-identity";
 import { bangkokParts } from "../utils/thai-date";
 import { siteTotals } from "../lib/stats";
 import A11yTools from "../components/A11yTools.astro";
+import { withBase } from "../utils/base";
 import "../styles/theme.css";
 
 interface Props {
@@ -360,6 +361,7 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 
 
 		<script>
+			import { stripBase, withBase } from "../utils/base";
 			const header = document.querySelector(".site-header");
 			const menuBtn = header?.querySelector<HTMLButtonElement>(".menu-toggle");
 			const searchBtn = header?.querySelector<HTMLButtonElement>(".search-toggle");
@@ -437,12 +439,12 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 					results.hidden = true;
 					return;
 				}
-				const more = `<a class="sr-footer" href="/search?q=${encodeURIComponent(q)}">ดูผลการค้นหาทั้งหมดสำหรับ “${escapeHtml(q)}” →</a>`;
+				const more = `<a class="sr-footer" href="${withBase("/search")}?q=${encodeURIComponent(q)}">ดูผลการค้นหาทั้งหมดสำหรับ “${escapeHtml(q)}” →</a>`;
 				results.innerHTML = hits.length
 					? `<ul>${hits
 							.map(
-								(h) => `<li><a href="${escapeHtml(h.url)}"${h.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>
-									${h.image ? `<img src="${escapeHtml(h.image)}" alt="" loading="lazy">` : ""}
+								(h) => `<li><a href="${escapeHtml(withBase(h.url))}"${h.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>
+									${h.image ? `<img src="${escapeHtml(withBase(h.image))}" alt="" loading="lazy">` : ""}
 									<span class="sr-body">
 										<span class="item-meta"><span class="chip">${escapeHtml(h.typeLabel)}</span>${h.date ? `<span>${escapeHtml(h.date)}</span>` : ""}</span>
 										<span class="sr-title">${highlight(h.title, q)}</span>
@@ -461,7 +463,7 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 				timer = setTimeout(async () => {
 					const mine = ++seq;
 					try {
-						const res = await fetch(`/api/search.json?q=${encodeURIComponent(q)}`);
+						const res = await fetch(withBase(`/api/search.json?q=${encodeURIComponent(q)}`));
 						const data = (await res.json()) as { results: Hit[] };
 						if (mine === seq) render(q, data.results);
 					} catch {
@@ -491,7 +493,7 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 				}
 			});
 
-			if (location.pathname === "/search") setOpen(false);
+			if (stripBase(location.pathname) === "/search") setOpen(false);
 		</script>
 		<script>
 			// "คัดลอกลิงก์" buttons (CopyLink.astro): copy this page's address + the item's anchor
@@ -528,9 +530,9 @@ const badgeColor = BADGE_COLORS[info.status_badge_color as string] ?? BADGE_COLO
 			});
 		</script>
 		{/* page-view statistics (หลังบ้าน → สถิติผู้เข้าชม): one small request per page load */}
-		{!noStats && <script is:inline define:vars={{ viewTitle: pageTitle ?? title }}>
+		{!noStats && <script is:inline define:vars={{ viewTitle: pageTitle ?? title, viewUrl: withBase("/api/view") }}>
 			try {
-				fetch("/api/view", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p: location.pathname, t: viewTitle }) }).catch(function () {});
+				fetch(viewUrl, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p: location.pathname, t: viewTitle }) }).catch(function () {});
 			} catch (e) {}
 		</script>}
 	</body>

@@ -4,6 +4,7 @@
  * input, so the form posts normally.
  */
 import { initThaiDates } from "./thai-datepicker";
+import { withBase } from "../utils/base";
 
 type Media = {
 	id: string;
@@ -29,7 +30,7 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 	return el;
 };
 const key = () => Math.random().toString(36).slice(2, 10);
-const mediaSrc = (m: Media) => (m.meta?.storageKey ? `/_emdash/api/media/file/${m.meta.storageKey}` : (m.src ?? ""));
+const mediaSrc = (m: Media) => (m.meta?.storageKey ? withBase(`/_emdash/api/media/file/${m.meta.storageKey}`) : (m.src ?? ""));
 const isImage = (m: Media) => String(m.mimeType ?? "").startsWith("image/");
 const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const fmtSize = (n?: number) => (!n ? "" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
@@ -80,7 +81,7 @@ function buildDialog() {
 		const fd = new FormData();
 		for (const f of list) fd.append("files", f);
 		try {
-			const res = await fetch("/admin/api/media", { method: "POST", body: fd });
+			const res = await fetch(withBase("/admin/api/media"), { method: "POST", body: fd });
 			const data = await res.json();
 			if (!res.ok) throw new Error(data.error || "อัปโหลดไม่สำเร็จ");
 			status.textContent = "อัปโหลดแล้ว";
@@ -108,7 +109,7 @@ function buildDialog() {
 			grid.innerHTML = "";
 		} else state.page++;
 		const params = new URLSearchParams({ q: q.value, kind: kind.value, page: String(state.page) });
-		const data = await (await fetch(`/admin/api/media?${params}`)).json();
+		const data = await (await fetch(withBase(`/admin/api/media?${params}`))).json();
 		state.pages = data.pages;
 		for (const m of data.rows as Media[]) {
 			const card = h("button", { type: "button", class: "media-card", title: m.filename });
@@ -500,7 +501,7 @@ function initRepeater(root: HTMLElement) {
 			try {
 				const fd = new FormData();
 				for (const f of files) fd.append("files", f);
-				const res = await fetch("/admin/api/media", { method: "POST", body: fd });
+				const res = await fetch(withBase("/admin/api/media"), { method: "POST", body: fd });
 				const data = await res.json();
 				if (!res.ok) throw new Error(data.error || "อัปโหลดไม่สำเร็จ");
 				for (const m of data.items as Media[]) items.push({ [first.slug]: m });
@@ -576,7 +577,7 @@ function specialHtml(b: Block) {
 	const data = escHtml(JSON.stringify(b));
 	if (b._type === "image") {
 		const a = (b.asset ?? {}) as Record<string, any>;
-		const src = a.meta?.storageKey ? `/_emdash/api/media/file/${a.meta.storageKey}` : (a.url ?? a.src ?? "");
+		const src = a.meta?.storageKey ? withBase(`/_emdash/api/media/file/${a.meta.storageKey}`) : (a.url ?? a.src ?? "");
 		return `<figure contenteditable="false" data-pt="${data}"><img src="${escHtml(src)}" alt=""><figcaption>${escHtml(String(b.alt ?? ""))}</figcaption></figure>`;
 	}
 	if (b._type === "file") return `<div class="rte-file" contenteditable="false" data-pt="${data}">📎 ${escHtml(String(b.filename ?? b.url ?? "ไฟล์"))}</div>`;

@@ -10,6 +10,9 @@ order of terms). The container applies them on start, before the site runs:
 - a file runs inside a transaction: if it fails, nothing from it is kept and the container stops
   with the error, so the old data is safe
 
+Pictures a patch needs go in `patches/uploads/<patch name without .sql>/`; they are copied to `uploads/`
+just before that patch runs, never over an existing file.
+
 Rules for writing a patch: change only the rows the new version needs (match by slug / id), never
 delete or overwrite content people add in admin, and keep it safe to run on a database that
 already has the change. Never edit a file that has been shipped; add a new one instead.

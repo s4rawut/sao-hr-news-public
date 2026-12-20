@@ -120,6 +120,37 @@ server {
 }
 ```
 
+### ใช้โดเมนร่วมกับ WordPress (hr-sao.audit.go.th)
+
+`hr-sao.audit.go.th/` (หน้ารวม) และ `/hrmsao/…` (เว็บ สบท.) มาที่แอปนี้ ที่อยู่อื่นทั้งหมด (`/sadi/` `/committee-home/` `/ita-home/` `/contact-us/` `/wp-content/…` `/wp-admin/…`) ยังเป็น WordPress เดิม **ห้ามส่งทั้งโดเมนมาที่แอปนี้** เพราะหน้าของหน่วยงานอื่นและไฟล์ PDF ใน `/wp-content/uploads/` จะเปิดไม่ได้
+
+ใส่ 3 ส่วนนี้ใน `server { … }` ของ hr-sao.audit.go.th ก่อน location ของ WordPress (เปลี่ยน 127.0.0.1:4321 เป็นเครื่องที่รัน container):
+
+```nginx
+location = / {
+    proxy_pass http://127.0.0.1:4321;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+location = /hrmsao { return 302 /hrmsao/; }
+location ^~ /hrmsao/ {
+    proxy_pass http://127.0.0.1:4321;   # ไม่มี / ต่อท้าย ต้องส่ง /hrmsao ไปด้วย
+    client_max_body_size 200m;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+- หน้า `/hrmsao/` เดิมใน WordPress จะถูกแทนที่ด้วยเว็บใหม่ หน้าอื่นของ สบท. เดิม (`/hrmsao-info/` `/hrmsao-form/` ฯลฯ) ยังเปิดได้
+- ลิงก์แบบ `/?p=123` ของ WordPress (shortlink / ดูตัวอย่าง) จะมาที่หน้ารวมแทน
+- ถ้า WordPress หรือ cache/CDN หน้าโดเมนเก็บหน้าแรกเดิมไว้ ให้ล้าง cache
+- `dev-hr-sao.audit.go.th` ใช้ต่อได้ หรือพาไปที่ใหม่: `return 302 https://hr-sao.audit.go.th/hrmsao$request_uri;` (ลิงก์ที่มี /hrmsao อยู่แล้วให้ใช้ `$request_uri` เฉย ๆ)
+- หลังย้าย ผู้ดูแลเข้าหลังบ้านที่ `https://hr-sao.audit.go.th/hrmsao/admin` (ต้องเข้าสู่ระบบใหม่)
+
 ## สำรองข้อมูล
 
 สำรองเป็นประจำ 2 อย่าง:

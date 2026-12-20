@@ -51,6 +51,7 @@ const qs = (p: number) => `?${new URLSearchParams({ ...(q && { q }), ...(kind &&
 </AdminLayout>
 
 <script>
+	import { withBase } from "../../../utils/base";
 	const drop = document.querySelector<HTMLElement>("[data-drop]")!;
 	const input = document.querySelector<HTMLInputElement>("[data-file]")!;
 	const status = document.querySelector<HTMLElement>("[data-status]")!;
@@ -60,7 +61,7 @@ const qs = (p: number) => `?${new URLSearchParams({ ...(q && { q }), ...(kind &&
 		status.textContent = `กำลังอัปโหลด ${list.length} ไฟล์…`;
 		const fd = new FormData();
 		for (const f of list) fd.append("files", f);
-		const res = await fetch("/admin/api/media", { method: "POST", body: fd });
+		const res = await fetch(withBase("/admin/api/media"), { method: "POST", body: fd });
 		const data = await res.json().catch(() => ({}));
 		if (!res.ok) {
 			status.textContent = data.error || "อัปโหลดไม่สำเร็จ";

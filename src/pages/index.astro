@@ -248,7 +248,7 @@ const calMonths = Array.from({ length: toIdx - fromIdx + 1 }, (_, n) => {
 					<Image image={info.hero_image} alt={info.hero_image.alt || ""} loading="eager" />
 				</div>
 			) : (
-				<div class="hero-bg hero-bg-default" />
+				<div class="hero-bg hero-bg-default" style={'background-image: url("/images/hero.jpg")'} />
 			)
 		}
 		<div class="container hero-text">
@@ -914,7 +914,7 @@ const calMonths = Array.from({ length: toIdx - fromIdx + 1 }, (_, n) => {
 	}
 
 	.hero-bg-default {
-		background: url("/images/hero.jpg") center / cover no-repeat;
+		background: center / cover no-repeat;
 	}
 
 	.hero-text {

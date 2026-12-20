@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
+    "dev": "NODE_OPTIONS='--import ./scripts/public-origin.mjs' astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "start": "node ./dist/server/entry.mjs",
+    "start": "node --import ./scripts/public-origin.mjs ./dist/server/entry.mjs",
     "typecheck": "astro check"
   },
   "dependencies": {

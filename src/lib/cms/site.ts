@@ -2,6 +2,7 @@
 import { all, get } from "./db";
 import type { CacheHint, ContentEntry } from "./content";
 import { getCollectionDef } from "./schema";
+import { withBase } from "../../utils/base";
 
 export interface MenuItem {
 	id: string;
@@ -170,12 +171,12 @@ export function getSeoMeta(
 	const img = d.featured_image?.meta?.storageKey
 		? `/_emdash/api/media/file/${d.featured_image.meta.storageKey}`
 		: (d.featured_image?.src as string | undefined);
-	const abs = (u?: string) => (u && options.siteUrl && u.startsWith("/") ? options.siteUrl + u : u);
+	const abs = (u?: string) => (u && options.siteUrl && u.startsWith("/") ? options.siteUrl + withBase(u) : u);
 	return {
 		title: options.siteTitle ? `${title} | ${options.siteTitle}` : title,
 		ogTitle: title,
 		description,
-		canonical: options.siteUrl && options.path !== undefined ? options.siteUrl + options.path : undefined,
+		canonical: options.siteUrl && options.path !== undefined ? options.siteUrl + withBase(options.path || "/") : undefined,
 		ogImage: abs(img ?? options.defaultOgImage),
 	};
 }
