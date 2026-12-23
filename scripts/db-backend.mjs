@@ -9,7 +9,8 @@
 // SQLite file (./data.db, IT's live data) into PostgreSQL, in one transaction (all or nothing). After
 // that it applies the new patches in patches/pg/. The old data.db is left in place, plus a copy taken
 // just before the move (data.db.before-postgresql).
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -101,6 +102,13 @@ export async function openBackend({ dataDir = process.cwd(), url = process.env.D
 		...["-c", "max_worker_processes=0", "-c", "max_parallel_workers=0", "-c", "max_parallel_workers_per_gather=0", "-c", "io_method=sync"],
 		...["-c", "max_parallel_maintenance_workers=0", "-c", "shared_buffers=16MB"],
 	];
+	// a new database folder: start from the empty one made when the Docker image was built. Creating it
+	// here (initdb) needs about 650 MB for a moment — more than the Render demo's 512 MB; opening one ~190 MB
+	const template = process.env.HR_PGLITE_TEMPLATE || fileURLToPath(new URL("../pglite-empty", import.meta.url));
+	if (!existsSync(join(dir, "PG_VERSION")) && existsSync(join(template, "PG_VERSION"))) {
+		if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} is not empty but is not a database either — move it away first`);
+		cpSync(template, dir, { recursive: true });
+	}
 	const db = await PGlite.create(dir, { parsers: PARSERS, startParams });
 	return {
 		kind: "pglite",

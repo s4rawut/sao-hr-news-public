@@ -17,6 +17,7 @@ backup/
 # PostgreSQL built in (PGlite) and the files left by the move from SQLite (local / data folder only)
 pgdata/
 pgdata.lock
+pglite-empty/
 data.db.before-postgresql
 data.db.moved-to-postgresql.txt
 dist-sqlite/

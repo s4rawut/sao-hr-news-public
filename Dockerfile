@@ -7,6 +7,10 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev
+# an empty built-in database (PGlite) for servers without DATABASE_URL: creating one at start-up needs
+# ~650 MB for a moment (too much for the 512 MB Render demo), copying this one does not
+RUN node --input-type=module -e "const { PGlite } = await import('@electric-sql/pglite'); const db = await PGlite.create('/app/pglite-empty'); await db.close()" \
+	&& chmod -R a+rX /app/pglite-empty
 
 FROM node:22-bookworm-slim
 ARG APP_VERSION=dev
@@ -24,6 +28,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/patches ./patches
 COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/pglite-empty ./pglite-empty
 # content at handover time; copied into /data on the first start only
 COPY --from=build /app/data.db ./initial-data/data.db
 COPY --from=build /app/uploads ./initial-data/uploads
