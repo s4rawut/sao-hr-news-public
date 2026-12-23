@@ -2,12 +2,35 @@
 import AdminLayout from "../../admin/AdminLayout.astro";
 import { getSiteSettings } from "../../lib/cms";
 import { get, run, touch } from "../../lib/cms/db";
-import { audit } from "../../lib/admin/auth";
+import { audit, checkPassword, hashPassword } from "../../lib/admin/auth";
+import { isDemo } from "../../lib/admin/demo";
+import { gateConfig, saveGateConfig, type GateMode } from "../../lib/site-gate";
 import { setFlash } from "../../admin/flash";
 
 if ((Astro.locals.user?.role ?? 0) < 50) return Astro.redirect("/admin", 302);
 if (Astro.request.method === "POST") {
 	const form = await Astro.request.formData();
+	if (form.get("_action") === "gate") {
+		// password page in front of the site: the password is stored only as a hash
+		const old = gateConfig();
+		const mode = (["off", "demo", "all"].includes(String(form.get("mode"))) ? String(form.get("mode")) : "off") as GateMode;
+		const username = String(form.get("gate_username") ?? "").trim();
+		const pw = String(form.get("gate_password") ?? "");
+		let error = "";
+		if (mode !== "off" && !username) error = "กรุณาใส่ชื่อผู้ใช้";
+		else if (pw && pw !== String(form.get("gate_confirm") ?? "")) error = "รหัสผ่านสองช่องไม่ตรงกัน";
+		else if (pw) error = checkPassword(pw) ?? "";
+		else if (mode !== "off" && !old?.hash) error = "กรุณาตั้งรหัสผ่าน";
+		if (error) {
+			setFlash(Astro.cookies, "error", error);
+			return Astro.redirect("/admin/settings", 303);
+		}
+		saveGateConfig({ mode, username: username || old?.username || "admin", hash: pw ? hashPassword(pw) : (old?.hash ?? "") });
+		touch();
+		audit(Astro.locals.user!.id, "settings.site_gate", "settings", mode);
+		setFlash(Astro.cookies, "ok", mode === "off" ? "ปิดรหัสก่อนเข้าชมเว็บไซต์แล้ว" : "บันทึกรหัสก่อนเข้าชมเว็บไซต์แล้ว" + (pw ? " (ผู้ที่เข้าด้วยรหัสเดิมต้องใส่รหัสใหม่)" : ""));
+		return Astro.redirect("/admin/settings", 303);
+	}
 	for (const key of ["title", "tagline"]) {
 		const value = String(form.get(key) ?? "").trim();
 		run(`INSERT INTO options (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value`, `site:${key}`, JSON.stringify(value));
@@ -18,6 +41,8 @@ if (Astro.request.method === "POST") {
 	return Astro.redirect("/admin/settings", 303);
 }
 const s = await getSiteSettings();
+const gate = gateConfig();
+const demo = isDemo();
 const info = get<{ id: string }>(`SELECT id FROM ec_site_info WHERE deleted_at IS NULL LIMIT 1`);
 ---
 
@@ -26,6 +51,24 @@ const info = get<{ id: string }>(`SELECT id FROM ec_site_info WHERE deleted_at I
 		<h2>ชื่อเว็บไซต์</h2>
 		<div class="field"><label for="t">ชื่อเว็บไซต์</label><input id="t" type="text" name="title" value={(s.title as string) ?? ""} required /></div>
 		<div class="field"><label for="g">คำขวัญ / คำอธิบายสั้น</label><input id="g" type="text" name="tagline" value={(s.tagline as string) ?? ""} /><p class="help">ใช้เป็นคำอธิบายเว็บไซต์ในผลค้นหาและเวลาแชร์ลิงก์</p></div>
+		<button class="btn primary" type="submit">บันทึก</button>
+	</form>
+	<form method="post" class="card card-pad" data-guard style="margin-bottom: 20px" autocomplete="off">
+		<input type="hidden" name="_action" value="gate" />
+		<h2>รหัสก่อนเข้าชมเว็บไซต์</h2>
+		<p class="help" style="margin-top: 0">ผู้เข้าชมต้องใส่ชื่อผู้ใช้และรหัสผ่านนี้ก่อนเห็นทุกหน้า (รวมหลังบ้านและไฟล์) รหัสผ่านเก็บในฐานข้อมูลแบบ hash เท่านั้น เปลี่ยนรหัสแล้วทุกคนต้องใส่รหัสใหม่</p>
+		<div class="field">
+			<label for="gm">ใช้เมื่อ</label>
+			<select id="gm" name="mode" style="width: auto">
+				<option value="off" selected={!gate || gate.mode === "off"}>ปิด — ทุกคนเข้าชมได้</option>
+				<option value="demo" selected={gate?.mode === "demo"}>เฉพาะเว็บทดลอง (Render) — เว็บจริงเปิดปกติ</option>
+				<option value="all" selected={gate?.mode === "all"}>ทุกเครื่อง รวมเว็บจริง</option>
+			</select>
+			<p class="help">เครื่องนี้: {demo ? "เว็บทดลอง" : "ไม่ใช่เว็บทดลอง"} — ตอนนี้{gate && (gate.mode === "all" || (gate.mode === "demo" && demo)) ? "ต้องใส่รหัส" : "ไม่ต้องใส่รหัส"}</p>
+		</div>
+		<div class="field"><label for="gu">ชื่อผู้ใช้</label><input id="gu" type="text" name="gate_username" value={gate?.username ?? "admin"} autocapitalize="none" spellcheck="false" style="max-width: 280px" /></div>
+		<div class="field"><label for="gp">รหัสผ่านใหม่</label><input id="gp" type="password" name="gate_password" autocomplete="new-password" style="max-width: 280px" /><p class="help">เว้นว่าง = ใช้รหัสเดิม</p></div>
+		<div class="field"><label for="gc">ยืนยันรหัสผ่านใหม่</label><input id="gc" type="password" name="gate_confirm" autocomplete="new-password" style="max-width: 280px" /></div>
 		<button class="btn primary" type="submit">บันทึก</button>
 	</form>
 	<div class="card card-pad">

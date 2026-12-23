@@ -6,7 +6,8 @@ import { collectionLabel } from "../../../../admin/nav";
 import { getCollectionDef } from "../../../../lib/cms/schema";
 import { getTaxonomyTerms } from "../../../../lib/cms/taxonomy";
 import { bangkokInput, loadEntry, saveEntry, taxonomiesFor, titleColumn, trashEntry } from "../../../../lib/admin/content";
-import { audit } from "../../../../lib/admin/auth";
+import { audit, ROLES } from "../../../../lib/admin/auth";
+import { editorsOf, isPageEditor } from "../../../../lib/admin/page-editors";
 import { setFlash, thaiDateTime } from "../../../../admin/flash";
 
 const def = getCollectionDef(Astro.params.collection ?? "");
@@ -27,8 +28,16 @@ if (Astro.request.method === "POST") {
 			setFlash(Astro.cookies, "ok", "ย้ายไปถังขยะแล้ว");
 			return Astro.redirect(base, 303);
 		}
+		const pageEditor = isPageEditor(user);
+		if (pageEditor && (!id || posted.get("_action") === "trash")) throw new Error("ไม่มีสิทธิ์");
+		// people looking after a page keep its address and its menu
+		if (pageEditor) {
+			const cur = loadEntry(def, id).row;
+			posted.set("_slug", String(cur?.slug ?? ""));
+			posted.set("f:menu_from", String(cur?.menu_from ?? ""));
+		}
 		// contributors may only save drafts
-		if (user.role < 30 && posted.get("_action") === "publish") posted.set("_action", "draft");
+		if (user.role < 30 && !pageEditor && posted.get("_action") === "publish") posted.set("_action", "draft");
 		const result = saveEntry(def, id, posted, user.id);
 		audit(user.id, result.created ? "content.create" : "content.update", def.slug, result.id, { action: posted.get("_action") });
 		const action = posted.get("_action");
@@ -65,7 +74,7 @@ const title = isNew ? `เพิ่ม${collectionLabel(def)}` : String(entry.va
 const status = (row?.status as string) ?? "draft";
 const PUBLIC_URL: Record<string, string> = { posts: "/posts/{slug}", pages: "/{slug}" };
 const pattern = def.urlPattern || PUBLIC_URL[def.slug];
-const viewUrl = row && status === "published" && pattern ? pattern.replace("{slug}", encodeURIComponent(String(row.slug || row.id))) : null;
+const viewUrl = row && status === "published" && pattern ? pattern.replace("{slug}", String(row.slug || row.id).split("/").map(encodeURIComponent).join("/")) : null;
 const pubLocal = bangkokInput(row?.published_at);
 const mainFields = def.fields;
 const flat = (terms: ReturnType<typeof getTaxonomyTerms>, depth = 0): { id: string; label: string; depth: number }[] =>
@@ -94,7 +103,7 @@ const flat = (terms: ReturnType<typeof getTaxonomyTerms>, depth = 0): { id: stri
 						สถานะ: <span class:list={["badge", status === "published" ? "published" : "draft"]}>{isNew ? "ใหม่" : status === "published" ? "เผยแพร่อยู่" : "ฉบับร่าง"}</span>
 					</p>
 					<div style="display: grid; gap: 8px">
-						{user.role >= 30 && <button class="btn primary" type="submit" name="_action" value="publish"><AdminIcon name="check" size={16} /> {status === "published" ? "บันทึก (เผยแพร่อยู่)" : "เผยแพร่"}</button>}
+						{(user.role >= 30 || user.role === ROLES.PAGE_EDITOR) && <button class="btn primary" type="submit" name="_action" value="publish"><AdminIcon name="check" size={16} /> {status === "published" ? "บันทึก (เผยแพร่อยู่)" : "เผยแพร่"}</button>}
 						{status !== "published" || isNew ? (
 							<button class="btn" type="submit" name="_action" value="draft">บันทึกเป็นฉบับร่าง</button>
 						) : (
@@ -112,10 +121,22 @@ const flat = (terms: ReturnType<typeof getTaxonomyTerms>, depth = 0): { id: stri
 					)}
 				</div>
 
-				<div class="card card-pad">
+				{def.slug === "portal_pages" && row && user.role >= ROLES.ADMIN && (
+					<div class="card card-pad">
+						<h3>ผู้ดูแลหน้านี้</h3>
+						<p class="small" style="margin: 0">{editorsOf(String(row.id), (row.menu_from as string) || null).join(", ") || "ยังไม่มี"}</p>
+						<p class="muted small" style="margin: 6px 0 0">มอบหมายได้ที่ <a href="/admin/users">ผู้ใช้และผู้ดูแล</a> (สิทธิ์ "ผู้ดูแลหน้าเว็บย่อย")</p>
+					</div>
+				)}
+
+				<div class="card card-pad" hidden={isPageEditor(user)}>
 					<h3>ที่อยู่ (slug)</h3>
 					<input type="text" name="_slug" value={String(row?.slug ?? "")} placeholder="สร้างจากชื่อให้อัตโนมัติ" />
-					<p class="muted small" style="margin: 6px 0 0">ใช้เป็นส่วนท้ายของลิงก์ เว้นว่างได้</p>
+					{pattern?.startsWith("root:/") ? (
+						<p class="muted small" style="margin: 6px 0 0">ที่อยู่ของหน้าบนโดเมน เช่น <b>sadi</b> = hr-sao.audit.go.th/sadi/ หรือหลายชั้น เช่น <b>activity/kim-2569</b> แนะนำตัวอักษรอังกฤษ ตัวเลข และ - ถ้าเปลี่ยนทีหลัง ลิงก์เดิมจะใช้ไม่ได้</p>
+					) : (
+						<p class="muted small" style="margin: 6px 0 0">ใช้เป็นส่วนท้ายของลิงก์ เว้นว่างได้</p>
+					)}
 				</div>
 
 				{taxonomies.map((t) => (
@@ -132,7 +153,7 @@ const flat = (terms: ReturnType<typeof getTaxonomyTerms>, depth = 0): { id: stri
 					</div>
 				))}
 
-				{row && (
+				{row && !isPageEditor(user) && (
 					<button class="btn danger" type="submit" name="_action" value="trash" formnovalidate data-confirm="ย้ายรายการนี้ไปถังขยะ?">
 						<AdminIcon name="trash" size={15} /> ย้ายไปถังขยะ
 					</button>

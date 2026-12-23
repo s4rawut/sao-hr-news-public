@@ -1,0 +1,271 @@
+---
+/**
+ * HR SAO landing page: the domain's own "/" (src/middleware.ts), for all units of HR. Same colours
+ * and font as the สบท. site, which is at /hrmsao. Everything shown is edited in admin under
+ * "หน้าแรก HR SAO (หน้ารวม)": portal_info, portal_units, portal_executives, portal_banners.
+ */
+import Icon from "../../components/Icon.astro";
+import Image from "../../components/cms/Image.astro";
+import PortalLayout from "../../layouts/PortalLayout.astro";
+import { lines, portalData, portalList } from "../../utils/portal";
+
+const [{ info, units, link }, executives, banners] = await Promise.all([portalData(), portalList("portal_executives"), portalList("portal_banners")]);
+const paragraphs = String(info.intro ?? "").split(/\r?\n\s*\r?\n/).map((x) => x.trim()).filter(Boolean);
+const tab = (blank: boolean) => (blank ? { target: "_blank", rel: "noopener noreferrer" } : {});
+const leads = executives.filter((e) => e.lead);
+const others = executives.filter((e) => !e.lead);
+const quote = lines(info.quote);
+---
+
+<PortalLayout path="/" heroSmall={info.hero_welcome} heroTitle={info.hero_title}>
+	<div class="container">
+		{paragraphs.length > 0 && <section class="card p-intro" aria-label="เกี่ยวกับทรัพยากรบุคคล">{paragraphs.map((t) => <p>{t}</p>)}</section>}
+
+		{units.length > 0 && (
+			<section class="p-section" aria-label={info.heading_units || "หน่วยงาน"}>
+				{info.heading_units && <h2>{info.heading_units}</h2>}
+				<div class="p-units">
+					{units.map((u) => {
+						const Tag = u.url ? "a" : "div";
+						return (
+							<Tag class="card p-unit" href={u.url ? link(u.url) : undefined} {...tab(!!u.url && !!u.new_tab)}>
+								{u.image && <span class="p-unit-img"><Image image={u.image} alt="" /></span>}
+								<span class="p-unit-name">{u.title}</span>
+								{u.url && <span class="p-unit-go">เข้าสู่เว็บไซต์ <Icon name="chevron-right" size={15} /></span>}
+							</Tag>
+						);
+					})}
+				</div>
+			</section>
+		)}
+
+		{executives.length > 0 && (
+			<section class="p-section" aria-label={info.heading_executives || "ผู้บริหาร"}>
+				{info.heading_executives && <h2>{info.heading_executives}</h2>}
+				{[leads, others].filter((r) => r.length).map((row) => (
+					<div class="p-execs">
+						{row.map((e) => {
+							const Tag = e.url ? "a" : "div";
+							const [position, ...rest] = lines(e.position);
+							return (
+								<Tag class:list={["card p-exec", { lead: e.lead }]} href={e.url ? link(e.url) : undefined} {...tab(!!e.url)}>
+									{e.photo && <Image image={e.photo} alt={e.title} />}
+									<span class="p-exec-text">
+										<strong>{e.title}</strong>
+										{position && <span>{position}</span>}
+										{rest.map((l) => <small>{l}</small>)}
+									</span>
+								</Tag>
+							);
+						})}
+					</div>
+				))}
+			</section>
+		)}
+	</div>
+
+	{quote.length > 0 && (
+		<section class="p-quote" aria-label="ข้อความ">
+			<blockquote class="container">{quote.map((l) => <span>{l}</span>)}</blockquote>
+		</section>
+	)}
+
+	{banners.length > 0 && (
+		<section class="container p-section" aria-label={info.heading_banners || "แบนเนอร์"}>
+			{info.heading_banners && <h2>{info.heading_banners}</h2>}
+			<div class="p-banners">
+				{banners.map((b) => {
+					const Tag = b.url ? "a" : "div";
+					return (
+						<Tag class:list={["p-banner", { wide: b.wide }]} href={b.url ? link(b.url) : undefined} {...tab(!!b.url)}>
+							<Image image={b.image} alt={b.title} />
+						</Tag>
+					);
+				})}
+			</div>
+		</section>
+	)}
+</PortalLayout>
+
+<style>
+	.p-intro {
+		margin-top: 32px;
+		padding: 26px clamp(20px, 4vw, 44px);
+	}
+	.p-intro p {
+		margin: 0;
+		text-indent: 2.5em;
+		font-size: 1rem;
+		line-height: 1.8;
+	}
+	.p-intro p + p {
+		margin-top: 12px;
+	}
+	.p-section {
+		margin-top: 48px;
+	}
+	.p-section h2 {
+		margin: 0 0 20px;
+		text-align: center;
+		font-size: clamp(1.3rem, 2.4vw, 1.65rem);
+		font-weight: 700;
+		color: var(--color-primary);
+	}
+
+	.p-units {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+		gap: 20px;
+	}
+	.p-unit {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 18px 18px 20px;
+		text-align: center;
+		transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+	}
+	a.p-unit:hover,
+	a.p-exec:hover {
+		transform: translateY(-4px);
+		border-color: var(--color-accent);
+		box-shadow: var(--shadow-lg);
+	}
+	.p-unit-img :global(img) {
+		width: 100%;
+		max-width: 220px;
+		margin-inline: auto;
+	}
+	.p-unit-name {
+		margin: 12px 0 16px;
+		font-size: 0.98rem;
+		font-weight: 600;
+		line-height: 1.5;
+	}
+	.p-unit-go {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-top: auto;
+		padding: 8px 18px;
+		border-radius: 999px;
+		background: var(--color-primary);
+		color: #fff;
+		font-size: 0.88rem;
+		font-weight: 600;
+	}
+	a.p-unit:hover .p-unit-go {
+		background: var(--color-primary-dark);
+	}
+
+	.p-execs {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 20px;
+	}
+	.p-execs + .p-execs {
+		margin-top: 20px;
+	}
+	.p-exec {
+		flex: 0 1 400px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 14px;
+		padding: 26px 20px;
+		text-align: center;
+		transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+	}
+	.p-exec :global(img) {
+		width: 180px;
+		height: 180px;
+		border-radius: 50%;
+		object-fit: cover;
+	}
+	.p-exec.lead :global(img) {
+		width: 210px;
+		height: 210px;
+	}
+	.p-exec-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.p-exec-text strong {
+		font-size: 1.2rem;
+		color: var(--color-primary-dark);
+	}
+	.p-exec-text small {
+		font-size: 0.85rem;
+		color: var(--color-muted);
+	}
+
+	.p-quote {
+		margin-top: 56px;
+		padding-block: 48px;
+		background: linear-gradient(120deg, var(--color-primary-dark), var(--color-primary) 60%, #1b93b0);
+		color: #fff;
+	}
+	.p-quote blockquote {
+		margin-block: 0;
+		text-align: center;
+		font-size: clamp(1.1rem, 2.4vw, 1.6rem);
+		font-weight: 500;
+		line-height: 1.7;
+	}
+	.p-quote span {
+		display: block;
+	}
+	.p-quote span:first-child::before {
+		content: "“";
+	}
+	.p-quote span:last-child::after {
+		content: "”";
+	}
+
+	.p-banners {
+		display: grid;
+		grid-template-columns: repeat(2, 1fr);
+		gap: 18px;
+	}
+	.p-banner {
+		display: block;
+		overflow: hidden;
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		transition: transform 0.2s, box-shadow 0.2s;
+	}
+	a.p-banner:hover {
+		transform: translateY(-3px);
+		box-shadow: var(--shadow-lg);
+	}
+	.p-banner.wide {
+		grid-column: 1 / -1;
+	}
+	.p-banner :global(img) {
+		width: 100%;
+	}
+
+	@media (max-width: 600px) {
+		.p-units {
+			grid-template-columns: repeat(2, 1fr);
+			gap: 12px;
+		}
+		.p-unit {
+			padding: 12px 10px 14px;
+		}
+		.p-unit-name {
+			font-size: 0.85rem;
+			margin: 8px 0 12px;
+		}
+		.p-unit-go {
+			padding: 7px 12px;
+			font-size: 0.78rem;
+		}
+		.p-banners {
+			grid-template-columns: 1fr;
+			gap: 12px;
+		}
+	}
+</style>

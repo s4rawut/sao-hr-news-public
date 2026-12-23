@@ -6,7 +6,7 @@
 import { createReadStream, statSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { get, UPLOADS_DIR } from "./db";
+import { DATA_DIR, get, UPLOADS_DIR } from "./db";
 
 export const MEDIA_PREFIX = "/_emdash/api/media/file/";
 export const mediaFileUrl = (storageKey: string) => MEDIA_PREFIX + storageKey;
@@ -56,6 +56,42 @@ export function contentDisposition(kind: "inline" | "attachment", rawName: strin
 	return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
+/** Files of the old WordPress site, copied by IT from its wp-content/uploads (DEPLOY-IT.md). */
+export const WP_UPLOADS_PREFIX = "/wp-content/uploads/";
+export const WP_UPLOADS_DIR = path.join(DATA_DIR, "wp-content", "uploads");
+
+/** A file below WP_UPLOADS_DIR for "/wp-content/uploads/2024/01/x.pdf", if it exists. */
+export function wpUploadPath(pathname: string): string | undefined {
+	let rel: string;
+	try {
+		rel = decodeURIComponent(pathname.slice(WP_UPLOADS_PREFIX.length));
+	} catch {
+		return undefined;
+	}
+	const p = path.resolve(WP_UPLOADS_DIR, rel);
+	if (!p.startsWith(WP_UPLOADS_DIR + path.sep) || rel.split("/").some((s) => s.startsWith("."))) return undefined;
+	try {
+		if (statSync(p).isFile()) return p;
+	} catch {
+		/* not there */
+	}
+	// WordPress keeps Thai names as typed; a link may use the other Unicode form
+	for (const alt of [p.normalize("NFC"), p.normalize("NFD")])
+		try {
+			if (alt !== p && statSync(alt).isFile()) return alt;
+		} catch {
+			/* not there */
+		}
+	return undefined;
+}
+
+/** Serve a file of the old WordPress site (same headers as uploads). */
+export function serveWpUpload(pathname: string, request: Request): Response {
+	const file = wpUploadPath(pathname);
+	if (!file) return new Response("Not found", { status: 404 });
+	return serveFile(file, mimeFromName(file), path.basename(file), request, {});
+}
+
 /** Serve one uploaded file, honouring a single Range request. */
 export function serveUpload(
 	storageKey: string,
@@ -63,18 +99,19 @@ export function serveUpload(
 	opts: { onlyType?: string; downloadName?: string; inline?: boolean } = {},
 ): Response {
 	const file = uploadPath(storageKey);
-	let size: number;
 	try {
-		if (!file) throw new Error();
-		const st = statSync(file);
-		if (!st.isFile()) throw new Error();
-		size = st.size;
+		if (!file || !statSync(file).isFile()) throw new Error();
 	} catch {
 		return new Response("Not found", { status: 404 });
 	}
 	const row = get<{ mime_type: string; filename: string }>(`SELECT mime_type, filename FROM media WHERE storage_key = ?`, storageKey);
 	const type = row?.mime_type || mimeFromName(storageKey);
 	if (opts.onlyType && type !== opts.onlyType) return new Response("Not found", { status: 404 });
+	return serveFile(file, type, opts.downloadName || row?.filename || storageKey, request, opts);
+}
+
+function serveFile(file: string, type: string, name: string, request: Request, opts: { inline?: boolean }): Response {
+	const size = statSync(file).size;
 
 	const headers: Record<string, string> = {
 		"Content-Type": type,
@@ -84,7 +121,7 @@ export function serveUpload(
 	};
 	// images, video, audio and PDF open in the browser; anything else downloads with its real name
 	const inline = opts.inline ?? /^(image\/(?!svg)|video\/|audio\/|application\/pdf)/.test(type);
-	headers["Content-Disposition"] = contentDisposition(inline ? "inline" : "attachment", opts.downloadName || row?.filename || storageKey);
+	headers["Content-Disposition"] = contentDisposition(inline ? "inline" : "attachment", name);
 	if (type === "image/svg+xml") headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 	if (type === "application/pdf") headers["X-Frame-Options"] = "SAMEORIGIN";
 

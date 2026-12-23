@@ -1,6 +1,6 @@
 ---
 /** Frame of every admin page: sidebar (collections, media, menus …), top bar, flash message. */
-import { BASE } from "../utils/base";
+import { cookiePath } from "../utils/base";
 import "./admin.css";
 import AdminIcon from "./AdminIcon.astro";
 import { navGroups } from "./nav";
@@ -19,9 +19,10 @@ const { title, active = "", subtitle, wide } = Astro.props;
 const user = Astro.locals.user;
 const settings = await getSiteSettings();
 const siteTitle = (settings.title as string) || "เว็บไซต์";
-const groups = navGroups();
+const pageEditor = user?.role === 25;
+const groups = pageEditor ? navGroups().map((g) => ({ ...g, items: g.items.filter((i) => i.slug === "portal_pages") })).filter((g) => g.items.length) : navGroups();
 const flash = Astro.cookies.get("hr_flash")?.value;
-if (flash) Astro.cookies.delete("hr_flash", { path: `${BASE}/admin` });
+if (flash) Astro.cookies.delete("hr_flash", { path: cookiePath("/admin") });
 let flashMsg: { kind: string; text: string } | undefined;
 try {
 	flashMsg = flash ? JSON.parse(decodeURIComponent(flash)) : undefined;
@@ -31,8 +32,8 @@ try {
 const isAdmin = (user?.role ?? 0) >= 50;
 const canManage = (user?.role ?? 0) >= 40;
 const link = (href: string, key: string, label: string, icon: string) => ({ href, key, label, icon });
-const top = [link("/admin", "dashboard", "แดชบอร์ด", "home"), link("/admin/stats", "stats", "สถิติผู้เข้าชม", "chart")];
-const manage = [
+const top = pageEditor ? [] : [link("/admin", "dashboard", "แดชบอร์ด", "home"), link("/admin/stats", "stats", "สถิติผู้เข้าชม", "chart")];
+const manage = pageEditor ? [] : [
 	link("/admin/media", "media", "คลังไฟล์และรูปภาพ", "image"),
 	...(canManage
 		? [link("/admin/home", "home", "จัดหน้าแรก", "home"), link("/admin/menus", "menus", "เมนูเว็บไซต์", "menu"), link("/admin/taxonomies", "taxonomies", "หมวดหมู่", "tag")]

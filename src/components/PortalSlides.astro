@@ -1,0 +1,127 @@
+---
+/** Banners shown one at a time; they change by themselves every 7 seconds unless paused (or the visitor's system asks for less motion). */
+import Image from "./cms/Image.astro";
+
+interface Props {
+	slides: { image: any; name?: string; url?: string }[];
+}
+const { slides } = Astro.props;
+---
+
+<div class="slides" data-slides>
+	<div class="track" data-track tabindex={slides.length > 1 ? 0 : undefined} role="group" aria-label="แบนเนอร์">
+		{slides.map((s, i) => {
+			const Tag = s.url ? "a" : "div";
+			return (
+				<Tag class="slide" href={s.url} {...(s.url ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+					<Image image={s.image} alt={s.image?.alt || s.name || ""} loading={i === 0 ? "eager" : "lazy"} />
+				</Tag>
+			);
+		})}
+	</div>
+	{slides.length > 1 && (
+		<div class="bar" data-bar hidden>
+			<button type="button" data-step="-1" aria-label="แบนเนอร์ก่อนหน้า">‹</button>
+			{slides.map((s, i) => <button type="button" class="dot" data-go={i} aria-label={`แบนเนอร์ที่ ${i + 1}${s.name ? ` ${s.name}` : ""}`}></button>)}
+			<button type="button" data-step="1" aria-label="แบนเนอร์ถัดไป">›</button>
+			<button type="button" class="pause" data-pause aria-pressed="false">หยุดเลื่อน</button>
+		</div>
+	)}
+</div>
+
+<script>
+	document.querySelectorAll<HTMLElement>("[data-slides]").forEach((root) => {
+		const track = root.querySelector<HTMLElement>("[data-track]")!;
+		const bar = root.querySelector<HTMLElement>("[data-bar]");
+		if (!bar) return;
+		const dots = [...bar.querySelectorAll<HTMLButtonElement>("[data-go]")];
+		const pause = bar.querySelector<HTMLButtonElement>("[data-pause]")!;
+		const calm = matchMedia("(prefers-reduced-motion: reduce)");
+		const now = () => Math.round(track.scrollLeft / track.clientWidth);
+		const go = (n: number) => track.scrollTo({ left: ((n + dots.length) % dots.length) * track.clientWidth, behavior: calm.matches ? "auto" : "smooth" });
+		const mark = () => dots.forEach((d, i) => (i === now() ? d.setAttribute("aria-current", "true") : d.removeAttribute("aria-current")));
+		let paused = calm.matches;
+		const showPause = () => {
+			pause.textContent = paused ? "เลื่อนอัตโนมัติ" : "หยุดเลื่อน";
+			pause.setAttribute("aria-pressed", String(paused));
+		};
+		bar.hidden = false;
+		showPause();
+		mark();
+		track.addEventListener("scroll", mark, { passive: true });
+		bar.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) => b.addEventListener("click", () => go(now() + Number(b.dataset.step))));
+		dots.forEach((d, i) => d.addEventListener("click", () => go(i)));
+		pause.addEventListener("click", () => {
+			paused = !paused;
+			showPause();
+		});
+		setInterval(() => {
+			if (!paused && !document.hidden && !root.matches(":hover, :focus-within")) go(now() + 1);
+		}, 7000);
+	});
+</script>
+
+<style>
+	.track {
+		display: flex;
+		overflow-x: auto;
+		scroll-snap-type: x mandatory;
+		scrollbar-width: none;
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+	}
+	.track::-webkit-scrollbar {
+		display: none;
+	}
+	.slide {
+		flex: 0 0 100%;
+		scroll-snap-align: start;
+	}
+	.slide :global(img) {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.bar {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		margin-top: 10px;
+	}
+	.bar[hidden] {
+		display: none;
+	}
+	button {
+		min-width: 34px;
+		height: 34px;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		background: var(--color-surface);
+		color: var(--color-primary);
+		font: inherit;
+		line-height: 1;
+		cursor: pointer;
+	}
+	button:hover {
+		border-color: var(--color-primary);
+	}
+	.dot {
+		min-width: 14px;
+		width: 14px;
+		height: 14px;
+		padding: 0;
+		background: var(--color-border);
+	}
+	.dot[aria-current] {
+		width: 30px;
+		background: var(--color-primary);
+	}
+	:global(html[data-a11y-contrast]) .dot[aria-current] {
+		outline: 3px solid var(--hc);
+	}
+	.pause {
+		padding: 0 14px;
+		font-size: 0.8rem;
+	}
+</style>

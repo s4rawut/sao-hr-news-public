@@ -1,5 +1,28 @@
 # Start:  docker compose up -d      (needs a .env file next to this one — copy .env.example)
+#
+#   db  = PostgreSQL, the site's database (its files in the volume hr-sao-pg)
+#   web = the site (uploaded files and the old data.db in the volume hr-sao-data)
+#
+# On the first start with PostgreSQL the site copies everything from data.db (in hr-sao-data) into it.
+# To use a PostgreSQL server of your own instead: set DATABASE_URL in .env and remove the db service
+# (and web's depends_on) — see DEPLOY-IT.md.
 services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hrsao
+      POSTGRES_USER: hrsao
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?put POSTGRES_PASSWORD in .env}
+      # byte order sorting, the same order the site used before
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - hr-sao-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hrsao -d hrsao"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
   web:
     image: hr-sao-web:latest
     build: .
@@ -8,9 +31,14 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 4321
+      DATABASE_URL: ${DATABASE_URL:-postgres://hrsao:${POSTGRES_PASSWORD}@db:5432/hrsao}
     ports:
       - "4321:4321"
     volumes:
       - hr-sao-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   hr-sao-data:
+  hr-sao-pg:

@@ -13,3 +13,10 @@ backup/
 .DS_Store
 *.tar
 *.tar.gz
+
+# PostgreSQL built in (PGlite) and the files left by the move from SQLite (local / data folder only)
+pgdata/
+pgdata.lock
+data.db.before-postgresql
+data.db.moved-to-postgresql.txt
+dist-sqlite/

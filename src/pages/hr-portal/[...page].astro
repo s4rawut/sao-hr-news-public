@@ -1,0 +1,557 @@
+---
+/**
+ * A page at the domain's own root, e.g. /sadi/, /committee-home/ or /activity/กิจกรรม-1/ (src/middleware.ts). Edited in
+ * admin → "หน้าเว็บย่อย" (portal_pages); the slug is the address, so a new entry is a new page. A page is
+ * built from parts (slides, text, pictures, documents, people …): empty ones are left out, and
+ * "ลำดับและหัวข้อของแต่ละส่วน" (section_order) sets their order and headings. The internal links at the bottom
+ * are shared by all of these pages (portal_info).
+ */
+import Icon from "../../components/Icon.astro";
+import Image from "../../components/cms/Image.astro";
+import PortalSlides from "../../components/PortalSlides.astro";
+import PortalTabs from "../../components/PortalTabs.astro";
+import PortalLayout from "../../layouts/PortalLayout.astro";
+import { portableTextToHtml } from "../../lib/cms/portable-text";
+import { embedUrl, fileKind, groupBy, lines, menuPage, pageParts, pagePath, portalData, portalHtml, portalList, portalLink } from "../../utils/portal";
+import { mediaUrl } from "../../utils/site-info";
+import { withBase } from "../../utils/base";
+
+const safeDecodeURI = (s: string) => {
+	try {
+		return decodeURI(s);
+	} catch {
+		return s;
+	}
+};
+
+const slug = (Astro.params.page ?? "").normalize("NFC").replace(/^\/+|\/+$/g, "");
+const pages = await portalList("portal_pages");
+const page = pages.find((p) => (p.slug ?? p.id) === slug);
+if (!page) return new Response("Not found", { status: 404 });
+// an old address that now lives somewhere else (e.g. the สบท. pages on dev-hr-sao.audit.go.th)
+// (Thai letters are percent-encoded: a Location header may only hold ASCII)
+if (String(page.redirect_url ?? "").trim()) {
+	const to = withBase(portalLink(String(page.redirect_url).trim()));
+	return Astro.redirect(URL.canParse(to) ? new URL(to).href : encodeURI(safeDecodeURI(to)), 301);
+}
+const { info, link } = await portalData();
+const path = pagePath(slug);
+const list = (v: unknown) => (Array.isArray(v) ? (v as Record<string, any>[]) : []);
+
+// sub-pages of one unit share the menu of its main page
+const menuSlug = String(page.menu_from ?? "").trim().replace(/^\/|\/$/g, "");
+const parent = menuSlug && menuSlug !== slug ? menuPage(menuSlug) : undefined;
+const parentPublished = !!parent && pages.some((p) => p.slug === menuSlug);
+const tabs = list((parent ?? page).tabs).filter((t) => t.label && t.url).map((t) => ({ label: t.label, url: link(t.url), group: t.group || "" }));
+
+const parts = pageParts(page);
+const documents = list(page.documents).filter((d) => d.name && (d.url || mediaUrl(d.file))).map((d) => ({ name: d.name, group: String(d.group ?? "").trim(), url: mediaUrl(d.file) || link(d.url), kind: fileKind(d.file?.filename || d.url) }));
+const images = list(page.images).filter((x) => mediaUrl(x.image));
+const links = page.show_links ? list(info.intranet_links).filter((l) => l.label && l.url) : [];
+const tab = { target: "_blank", rel: "noopener noreferrer" };
+const open = (url: string) => (url ? tab : {});
+---
+
+<PortalLayout path={path} parentPath={parentPublished ? pagePath(menuSlug) : undefined} title={page.title} description={page.subtitle ? `${page.title} ${page.subtitle}` : page.title} heroTitle={[page.title, page.subtitle].filter(Boolean).join("\n")} heroImage={page.hero_image}>
+	<div class="container">
+		{tabs.length > 0 && <PortalTabs tabs={tabs} path={path} label={`เมนู${(parent ?? page).title}`} />}
+
+		{parts.map(({ part, heading }) => (
+			<section class="g-part" aria-label={heading || part}>
+				{heading && <h2>{heading}</h2>}
+
+				{part === "แบนเนอร์เลื่อน" && (
+					<PortalSlides slides={list(page.slides).filter((s) => mediaUrl(s.image)).map((s) => ({ image: s.image, name: s.name, url: s.url ? link(s.url) : undefined }))} />
+				)}
+
+				{part === "เนื้อหา" && <div class="card prose g-rich" set:html={portalHtml(portableTextToHtml(page.content))} />}
+
+				{part === "รูปพร้อมลิงก์" && (
+					<div class="g-cards">
+						{list(page.cards).filter((c) => mediaUrl(c.image)).map((c) => {
+							const Tag = c.url ? "a" : "div";
+							const url = c.url ? link(c.url) : "";
+							return (
+								<Tag class:list={["card g-card", { wide: c.wide }]} href={url || undefined} {...open(url)}>
+									<Image image={c.image} alt={c.image?.alt || c.name || ""} loading="lazy" />
+									{c.name && <span>{c.name}</span>}
+								</Tag>
+							);
+						})}
+					</div>
+				)}
+
+				{part === "บุคลากร" && (
+					<div class="g-people">
+						{list(page.people).filter((p) => p.name).map((p) => {
+							const Tag = p.url ? "a" : "div";
+							const url = p.url ? link(p.url) : "";
+							return (
+								<Tag class="card g-person" href={url || undefined} {...open(url)}>
+									{mediaUrl(p.photo) && <Image image={p.photo} alt="" loading="lazy" />}
+									<strong>{p.name}</strong>
+									{lines(p.position).map((l) => <span>{l}</span>)}
+									{p.phone && <small>โทร. {p.phone}</small>}
+								</Tag>
+							);
+						})}
+					</div>
+				)}
+
+				{part === "เอกสาร" && (
+					<div class="g-docs">
+						{groupBy(documents, (d) => d.group).map(([group, items], i, all) => {
+							const rows = (
+								<ul>
+									{items.map((d) => (
+										<li><a href={d.url} {...tab}><span class="g-kind">{d.kind || "ลิงก์"}</span><span>{d.name}</span><Icon name="arrow" size={16} /></a></li>
+									))}
+								</ul>
+							);
+							return group ? <details class="card" open={i === 0 || all.length < 3}><summary>{group}<small>{items.length} รายการ</small></summary>{rows}</details> : <div class="card">{rows}</div>;
+						})}
+					</div>
+				)}
+
+				{part === "กิจกรรม" && (
+					<div class="g-acts">
+						{list(page.activities).filter((a) => a.title).map((a) => (
+							<article class="card">
+								<h3>{a.title}</h3>
+								{lines(a.text).map((t) => <p>{t}</p>)}
+								<div class="g-photos">
+									{[a.image, a.image2, a.image3, a.image4].filter((m) => mediaUrl(m)).map((m, i) => (
+										<a href={mediaUrl(m)} {...tab}><Image image={m} alt={m.alt || `${a.title} ภาพที่ ${i + 1}`} loading="lazy" /></a>
+									))}
+								</div>
+								{a.url && <a class="g-album" href={link(a.url)} {...tab}>ชมภาพกิจกรรมทั้งหมด <Icon name="arrow" size={15} /></a>}
+							</article>
+						))}
+					</div>
+				)}
+
+				{part === "ปฏิทิน / สื่อจากเว็บอื่น" && (
+					<div class="g-embeds">
+						{list(page.embeds).map((e) => ({ ...e, src: embedUrl(e.url) })).filter((e) => e.src).map((e: Record<string, any>) => (
+							<figure class="card">
+								<figcaption>
+									<strong>{e.name}</strong>
+									<a href={e.src} {...tab}>เปิดหน้าต่างใหม่ <Icon name="arrow" size={15} /></a>
+								</figcaption>
+								<iframe src={e.src} title={e.name || heading || "สื่อ"} loading="lazy" allowfullscreen style={Number(e.height) > 100 ? `height:${Number(e.height)}px` : "aspect-ratio:16/9"} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-storage-access-by-user-activation" />
+							</figure>
+						))}
+					</div>
+				)}
+
+				{part === "อินโฟกราฟิก" && (
+					<div data-info>
+						{images.length > 1 && (
+							<div class="g-pick" role="tablist" aria-label="เลือกภาพ" data-pick hidden>
+								{images.map((x, i) => (
+									<button type="button" role="tab" id={`tab-${i + 1}`} aria-controls={`info-${i + 1}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>{x.name || `ภาพที่ ${i + 1}`}</button>
+								))}
+							</div>
+						)}
+						{images.map((x, i) => (
+							<figure class="card" id={`info-${i + 1}`} role={images.length > 1 ? "tabpanel" : undefined} aria-labelledby={images.length > 1 ? `tab-${i + 1}` : undefined} data-panel>
+								<figcaption>
+									<strong>{x.name || `ภาพที่ ${i + 1}`}</strong>
+									<a href={x.url ? link(x.url) : mediaUrl(x.image)} {...tab}>{x.url ? "เปิดดู" : "เปิดภาพเต็ม"} <Icon name="arrow" size={15} /></a>
+								</figcaption>
+								<Image image={x.image} alt={x.image?.alt || x.name || ""} loading="lazy" />
+							</figure>
+						))}
+					</div>
+				)}
+			</section>
+		))}
+
+		{links.length > 0 && (
+			<section class="g-part" aria-label={info.heading_links || "ลิงก์ภายใน"}>
+				{info.heading_links && <h2>{info.heading_links}</h2>}
+				<div class="g-links">
+					{links.map((l) => <a class="card" href={link(l.url)} {...tab}>{l.label} <Icon name="arrow" size={15} /></a>)}
+				</div>
+			</section>
+		)}
+	</div>
+</PortalLayout>
+
+<script>
+	// one picture at a time, chosen from the buttons; #info-2 in the address opens the second.
+	// Without scripts every picture is shown below each other.
+	const box = document.querySelector<HTMLElement>("[data-info]");
+	const pick = box?.querySelector<HTMLElement>("[data-pick]");
+	if (box && pick) {
+		const tabs = [...pick.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+		const panels = [...box.querySelectorAll<HTMLElement>("[data-panel]")];
+		const show = (n: number, remember = false) => {
+			tabs.forEach((t, i) => {
+				t.setAttribute("aria-selected", String(i === n));
+				t.tabIndex = i === n ? 0 : -1;
+			});
+			panels.forEach((p, i) => (p.hidden = i !== n));
+			if (remember) history.replaceState(null, "", `#${panels[n].id}`);
+		};
+		const fromHash = () => panels.findIndex((p) => `#${p.id}` === location.hash);
+		pick.hidden = false;
+		show(Math.max(0, fromHash()));
+		tabs.forEach((t, i) => t.addEventListener("click", () => show(i, true)));
+		pick.addEventListener("keydown", (e) => {
+			const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+			if (!step) return;
+			e.preventDefault();
+			const n = (tabs.findIndex((t) => t.getAttribute("aria-selected") === "true") + step + tabs.length) % tabs.length;
+			show(n, true);
+			tabs[n].focus();
+		});
+		window.addEventListener("hashchange", () => {
+			const n = fromHash();
+			if (n >= 0) show(n);
+		});
+	}
+</script>
+
+<style>
+	.g-part {
+		margin-top: 40px;
+	}
+	.g-rich {
+		padding: clamp(18px, 3vw, 34px);
+		overflow-wrap: anywhere;
+	}
+	.g-rich :global(figure.pt-image) {
+		margin: 18px auto;
+		text-align: center;
+	}
+	.g-rich :global(figure.pt-image img) {
+		max-width: 100%;
+		height: auto;
+	}
+	.g-rich :global(.pt-embed iframe),
+	.g-rich :global(video) {
+		display: block;
+		width: 100%;
+		border: 0;
+		border-radius: 10px;
+		background: #000;
+	}
+	.g-rich :global(.pt-embed iframe) {
+		background: #fff;
+		border: 1px solid var(--color-border);
+	}
+	.g-rich :global(.pt-embed),
+	.g-rich :global(.pt-video) {
+		margin: 18px 0;
+	}
+	.g-rich :global(.pt-embed p) {
+		margin: 6px 0 0;
+		font-size: 0.88rem;
+	}
+	.g-rich :global(.pt-table) {
+		margin: 18px 0;
+		overflow-x: auto;
+	}
+	.g-rich :global(table) {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 0.92rem;
+	}
+	.g-rich :global(th),
+	.g-rich :global(td) {
+		padding: 8px 10px;
+		border: 1px solid var(--color-border);
+		text-align: left;
+		vertical-align: top;
+	}
+	.g-rich :global(th) {
+		background: var(--color-primary-soft);
+		color: var(--color-primary-dark);
+	}
+	h2 {
+		margin: 0 0 18px;
+		text-align: center;
+		font-size: clamp(1.25rem, 2.2vw, 1.55rem);
+		font-weight: 700;
+		color: var(--color-primary);
+	}
+	a.card {
+		transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+	}
+	a.card:hover {
+		border-color: var(--color-accent);
+		box-shadow: var(--shadow-lg);
+	}
+
+	.g-cards,
+	.g-people {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 20px;
+	}
+	.g-card {
+		flex: 0 1 340px;
+		align-self: center;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+	.g-card.wide {
+		flex-basis: 100%;
+	}
+	.g-card :global(img) {
+		width: 100%;
+		margin-block: auto;
+	}
+	.g-card span {
+		padding: 14px 18px;
+		text-align: center;
+		font-weight: 600;
+		color: var(--color-primary-dark);
+	}
+	.g-person {
+		flex: 0 1 300px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		padding: 24px 18px;
+		text-align: center;
+	}
+	.g-person :global(img) {
+		width: 160px;
+		height: 160px;
+		margin-bottom: 12px;
+		border-radius: 50%;
+		object-fit: cover;
+	}
+	.g-person strong {
+		font-size: 1.08rem;
+		color: var(--color-primary-dark);
+	}
+	.g-person small {
+		font-size: 0.88rem;
+		color: var(--color-muted);
+	}
+
+	.g-docs,
+	.g-acts {
+		display: grid;
+		gap: 14px;
+		max-width: 980px;
+		margin-inline: auto;
+	}
+	.g-docs .card {
+		overflow: hidden;
+	}
+	summary {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 16px 20px;
+		font-weight: 600;
+		color: var(--color-primary-dark);
+		cursor: pointer;
+		list-style: none;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary::before {
+		content: "";
+		flex-shrink: 0;
+		width: 9px;
+		height: 9px;
+		border: solid currentColor;
+		border-width: 0 2px 2px 0;
+		transform: rotate(-45deg);
+		transition: transform 0.2s;
+	}
+	details[open] summary::before {
+		transform: rotate(45deg);
+	}
+	summary small {
+		flex-shrink: 0;
+		margin-left: auto;
+		font-weight: 400;
+		color: var(--color-muted);
+	}
+	details ul {
+		border-top: 1px solid var(--color-border);
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	li + li {
+		border-top: 1px solid var(--color-border);
+	}
+	li a {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 13px 20px;
+	}
+	li a:hover {
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+	}
+	li a > span:nth-child(2) {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.g-kind {
+		flex-shrink: 0;
+		min-width: 50px;
+		padding: 3px 8px;
+		border-radius: 6px;
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+		text-align: center;
+		font-size: 0.74rem;
+		font-weight: 700;
+	}
+
+	article {
+		padding: clamp(18px, 3vw, 30px);
+	}
+	h3 {
+		margin: 0 0 10px;
+		font-size: 1.15rem;
+		color: var(--color-primary-dark);
+	}
+	article p {
+		margin: 0 0 10px;
+		line-height: 1.8;
+	}
+	.g-photos {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+		gap: 12px;
+		margin-top: 16px;
+	}
+	.g-photos a {
+		overflow: hidden;
+		border-radius: 10px;
+	}
+	.g-photos :global(img) {
+		width: 100%;
+		height: 100%;
+		aspect-ratio: 3/2;
+		object-fit: cover;
+	}
+	.g-album {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 16px;
+		padding: 9px 18px;
+		border-radius: 999px;
+		background: var(--color-primary);
+		color: #fff;
+		font-size: 0.9rem;
+		font-weight: 600;
+	}
+	.g-album:hover {
+		background: var(--color-primary-dark);
+	}
+
+	.g-pick {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 8px;
+		margin-bottom: 20px;
+	}
+	.g-pick[hidden] {
+		display: none;
+	}
+	.g-pick button {
+		padding: 9px 18px;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		background: var(--color-surface);
+		color: var(--color-text);
+		font: inherit;
+		font-size: 0.9rem;
+		cursor: pointer;
+	}
+	.g-pick button:hover {
+		border-color: var(--color-primary);
+		color: var(--color-primary);
+	}
+	.g-pick button[aria-selected="true"] {
+		border-color: var(--color-primary);
+		background: var(--color-primary);
+		color: #fff;
+		font-weight: 600;
+	}
+	:global(html[data-a11y-contrast]) .g-pick button[aria-selected="true"] {
+		outline: 3px solid var(--hc);
+	}
+	figure {
+		max-width: 900px;
+		margin: 0 auto 24px;
+		overflow: hidden;
+	}
+	.g-embeds figure {
+		max-width: none;
+	}
+	iframe {
+		display: block;
+		width: 100%;
+		border: 0;
+		border-top: 1px solid var(--color-border);
+		background: #fff;
+	}
+	figcaption {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 14px 20px;
+	}
+	figcaption strong {
+		color: var(--color-primary-dark);
+	}
+	figcaption a {
+		flex-shrink: 0;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		color: var(--color-primary);
+		font-size: 0.88rem;
+		font-weight: 600;
+	}
+	figure :global(img) {
+		width: 100%;
+	}
+	.g-links {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 10px;
+	}
+	.g-links a {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 12px 20px;
+		font-weight: 600;
+		color: var(--color-primary-dark);
+	}
+	@media (max-width: 600px) {
+		summary,
+		li a {
+			gap: 10px;
+			padding-inline: 14px;
+		}
+		summary small {
+			display: none;
+		}
+	}
+</style>

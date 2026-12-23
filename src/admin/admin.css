@@ -851,6 +851,7 @@ table.list .title-cell a:hover {
 /* repeater */
 .rep-list {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 10px;
 }
 
@@ -871,8 +872,31 @@ table.list .title-cell a:hover {
 	color: var(--a-muted);
 }
 
-.rep-head span {
+.rep-toggle {
 	flex: 1;
+	min-width: 0;
+	padding: 4px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.rep-item.closed {
+	padding-block: 6px;
+}
+
+.rep-item.closed .rep-head {
+	margin: 0;
+}
+
+.rep-item.closed .rep-fields {
+	display: none;
 }
 
 .rep-fields {
@@ -1433,4 +1457,52 @@ body.adm.login-bg {
 	color: var(--a-muted);
 	cursor: default;
 	background: none;
+}
+
+/* rich text: table preview and the item dialog */
+.rte-table {
+	display: block;
+	overflow-x: auto;
+}
+.rte-table table {
+	margin-top: 6px;
+	border-collapse: collapse;
+	font-size: 0.8rem;
+}
+.rte-table th,
+.rte-table td {
+	padding: 3px 8px;
+	border: 1px solid var(--a-border);
+}
+.rte-dialog {
+	width: min(640px, 94vw);
+}
+.rte-dialog h3 {
+	margin: 0 0 12px;
+}
+.rte-dialog-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 14px;
+}
+
+/* users: pages given to a ผู้ดูแลหน้าเว็บย่อย */
+.pages-pick {
+	margin-top: 6px;
+	color: var(--a-text);
+}
+.pages-pick summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+.pages-list {
+	display: grid;
+	gap: 4px;
+	max-height: 260px;
+	margin: 8px 0;
+	overflow-y: auto;
+}
+.domain-link {
+	display: inline-block;
+	color: var(--a-primary, #0f6f87);
 }

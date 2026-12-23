@@ -9,6 +9,7 @@ import PasswordInput from "../../../admin/PasswordInput.astro";
 import { all, get, run } from "../../../lib/cms/db";
 import { MIN_PASSWORD, ROLE_LABELS, ROLES, USERNAME_RULE, audit, createUser, normUsername, roleName, setPassword } from "../../../lib/admin/auth";
 import { setFlash, thaiDateTime } from "../../../admin/flash";
+import { assignments, setAssignments } from "../../../lib/admin/page-editors";
 
 const me = Astro.locals.user!;
 if (me.role < ROLES.ADMIN) return Astro.redirect("/admin", 302);
@@ -38,6 +39,10 @@ if (Astro.request.method === "POST") {
 			run(`UPDATE users SET role = ? WHERE id = ?`, role, id);
 			audit(me.id, "user.role", "user", id, { role });
 			setFlash(Astro.cookies, "ok", "เปลี่ยนสิทธิ์แล้ว");
+		} else if (action === "pages") {
+			setAssignments(id, form.getAll("page").map(String));
+			audit(me.id, "user.pages", "user", id);
+			setFlash(Astro.cookies, "ok", "บันทึกหน้าที่ดูแลแล้ว");
 		} else if (action === "disable" || action === "enable") {
 			if (id === me.id) throw new Error("ปิดบัญชีของตัวเองไม่ได้");
 			const target = get<{ role: number }>(`SELECT role FROM users WHERE id = ?`, id);
@@ -62,6 +67,17 @@ if (Astro.request.method === "POST") {
 const users = all<{ id: string; username: string; name: string | null; role: number; disabled: number; updated_at: string; has_pw: number }>(
 	`SELECT id, username, name, role, disabled, updated_at, password_hash IS NOT NULL AS has_pw FROM users WHERE email <> 'dev@emdash.local' ORDER BY role DESC, created_at`,
 );
+// pages on hr-sao.audit.go.th/… that can be given to a "ผู้ดูแลหน้าเว็บย่อย"; a page brings the pages sharing its menu
+let portalPages: { id: string; slug: string; title: string; subs: number }[] = [];
+try {
+	portalPages = all<{ id: string; slug: string; title: string; subs: number }>(
+		`SELECT p.id, p.slug, p.title, (SELECT count(*) FROM ec_portal_pages c WHERE c.menu_from = p.slug AND c.deleted_at IS NULL) AS subs
+		 FROM ec_portal_pages p WHERE p.deleted_at IS NULL AND coalesce(p.menu_from, '') = '' AND coalesce(p.redirect_url, '') = '' ORDER BY p.slug`,
+	);
+} catch {
+	/* patch not applied yet */
+}
+const assigned = assignments();
 const roleOptions = Object.entries(ROLE_LABELS).sort((a, b) => Number(b[0]) - Number(a[0]));
 ---
 
@@ -106,7 +122,23 @@ const roleOptions = Object.entries(ROLE_LABELS).sort((a, b) => Number(b[0]) - Nu
 									</select>
 								</form>
 							</td>
-							<td class="muted small">{thaiDateTime(u.updated_at)}</td>
+							<td class="muted small">
+								{thaiDateTime(u.updated_at)}
+								{u.role === ROLES.PAGE_EDITOR && (
+									<details class="pages-pick" open={!(assigned.get(u.id) ?? []).length}>
+										<summary>หน้าที่ดูแล ({(assigned.get(u.id) ?? []).length})</summary>
+										<form method="post">
+											<input type="hidden" name="_action" value="pages" /><input type="hidden" name="id" value={u.id} />
+											<div class="pages-list">
+												{portalPages.map((p) => (
+													<label class="check"><input type="checkbox" name="page" value={p.id} checked={(assigned.get(u.id) ?? []).includes(p.id)} /> {p.title} <span class="muted">/{p.slug}/{p.subs ? ` + หน้าย่อย ${p.subs}` : ""}</span></label>
+												))}
+											</div>
+											<button class="btn sm primary" type="submit">บันทึกหน้าที่ดูแล</button>
+										</form>
+									</details>
+								)}
+							</td>
 							<td>
 								<form method="post" style="display: flex; gap: 6px">
 									<input type="hidden" name="_action" value="reset" /><input type="hidden" name="id" value={u.id} />

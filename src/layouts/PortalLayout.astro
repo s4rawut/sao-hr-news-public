@@ -1,0 +1,359 @@
+---
+/**
+ * Frame of the pages at the domain's own root (the HR SAO landing page and src/pages/hr-portal/[page].astro):
+ * header with the units, title band, footer, accessibility button, statistics. Texts come from portal_info.
+ */
+import A11yTools from "../components/A11yTools.astro";
+import Icon from "../components/Icon.astro";
+import EmDashHead from "../components/cms/Head.astro";
+import Image from "../components/cms/Image.astro";
+import { DOMAIN_ROOT, PORTAL_PATH, withBase } from "../utils/base";
+import { lines, portalData } from "../utils/portal";
+import { mediaUrl } from "../utils/site-info";
+import { bangkokParts } from "../utils/thai-date";
+import "../styles/theme.css";
+
+interface Props {
+	/** Address on the domain: "/" or "/committee-home/" */
+	path: string;
+	title?: string;
+	description?: string;
+	heroSmall?: string;
+	heroTitle?: string;
+	/** Instead of the landing page's banner picture */
+	heroImage?: any;
+	/** Main page of the unit this page belongs to: marks that unit in the header */
+	parentPath?: string;
+}
+const { path, parentPath } = Astro.props;
+const { info, units, link } = await portalData();
+const siteName = info.site_name || "HR SAO";
+const title = Astro.props.title || "";
+const pageTitle = title ? `${title} — ${siteName}` : info.site_sub ? `${siteName} — ${info.site_sub}` : siteName;
+const description = Astro.props.description || info.site_sub;
+const heroImage = mediaUrl(Astro.props.heroImage) ? Astro.props.heroImage : info.hero_image;
+const heroSmall = Astro.props.heroSmall;
+const heroLines = lines(Astro.props.heroTitle || siteName);
+const menu = [
+	...units.filter((u) => u.short_name && u.url).map((u) => ({ label: u.short_name, url: link(u.url), title: u.title, blank: !!u.new_tab })),
+	...(info.contact_label && info.contact_url ? [{ label: info.contact_label, url: link(info.contact_url), title: undefined, blank: false }] : []),
+];
+const tab = (blank: boolean) => (blank ? { target: "_blank", rel: "noopener noreferrer" } : {});
+const thaiYear = bangkokParts(new Date()).year + 543;
+---
+
+<!doctype html>
+<html lang="th">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>{pageTitle}</title>
+		{description && <meta name="description" content={description} />}
+		<script is:inline>
+			try {
+				var a11y = JSON.parse(localStorage.getItem("hr-a11y") || "{}");
+				if ([-1, 1, 2, 3].indexOf(a11y.font) >= 0) document.documentElement.dataset.a11yFont = String(a11y.font);
+				if (a11y.contrast === "dark" || a11y.contrast === "yellow") document.documentElement.dataset.a11yContrast = a11y.contrast;
+			} catch (e) {}
+		</script>
+		<link href="/fonts/k2d.css" rel="stylesheet" />
+		<EmDashHead page={{ title: pageTitle, description, canonical: DOMAIN_ROOT + path.slice(1), image: mediaUrl(heroImage), siteName }} />
+	</head>
+	<body>
+		<header class="p-header">
+			<div class="container p-bar">
+				<a href={DOMAIN_ROOT} class="p-brand">
+					{info.logo && <Image image={info.logo} alt="" priority />}
+					<span>
+						<strong>{siteName}</strong>
+						{info.site_sub && <small>{info.site_sub}</small>}
+					</span>
+				</a>
+				{menu.length > 0 && (
+					<nav class="p-nav" id="p-nav" aria-label="เมนูหลัก">
+						<a href={DOMAIN_ROOT} class:list={{ active: path === "/" }} aria-current={path === "/" ? "page" : undefined}>หน้าแรก</a>
+						{menu.map((m) => { const on = m.url === DOMAIN_ROOT + (parentPath ?? path).slice(1); return <a href={m.url} title={m.title} class:list={{ active: on }} aria-current={on ? "page" : undefined} {...tab(m.blank && !on)}>{m.label}</a>; })}
+					</nav>
+				)}
+				<A11yTools />
+				{menu.length > 0 && (
+					<button class="p-menu" type="button" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="p-nav"><Icon name="menu" /></button>
+				)}
+			</div>
+		</header>
+
+		<main>
+			<section class:list={["p-hero", { compact: path !== "/" }]}>
+				{heroImage && <div class="p-hero-img"><Image image={heroImage} alt="" priority /></div>}
+				<div class="container p-hero-text">
+					{heroSmall && <p>{heroSmall}</p>}
+					<h1>{heroLines.map((l) => <span>{l}</span>)}</h1>
+				</div>
+			</section>
+
+			<slot />
+		</main>
+
+		<footer class="p-footer">
+			<div class="container">
+				<div class="p-foot-main">
+					{info.logo && <Image image={info.logo} alt={siteName} />}
+					{info.footer_quote && <p>“{info.footer_quote}”</p>}
+				</div>
+				<p class="p-copy">© สงวนลิขสิทธิ์ {thaiYear} {info.copyright}</p>
+			</div>
+		</footer>
+
+		<script>
+			const btn = document.querySelector<HTMLButtonElement>(".p-menu");
+			const header = document.querySelector(".p-header");
+			const setOpen = (open: boolean) => {
+				header?.classList.toggle("nav-open", open);
+				btn?.setAttribute("aria-expanded", String(open));
+			};
+			btn?.addEventListener("click", () => setOpen(!header!.classList.contains("nav-open")));
+			document.addEventListener("keydown", (e) => {
+				if (e.key === "Escape") setOpen(false);
+			});
+		</script>
+		<script is:inline define:vars={{ viewTitle: path === "/" ? "หน้าแรก HR SAO (หน้ารวม)" : title, viewPath: (PORTAL_PATH + path).replace(/\/$/, ""), viewUrl: withBase("/api/view") }}>
+			try {
+				fetch(viewUrl, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p: viewPath, t: viewTitle }) }).catch(function () {});
+			} catch (e) {}
+		</script>
+	</body>
+</html>
+
+<style>
+	.p-header {
+		position: sticky;
+		top: 0;
+		z-index: 50;
+		background: rgb(255 255 255 / 94%);
+		backdrop-filter: saturate(160%) blur(10px);
+		border-bottom: 1px solid var(--color-border);
+	}
+	.p-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 14px;
+		padding-block: 10px;
+	}
+	.p-brand {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-width: 0;
+		margin-right: auto;
+	}
+	.p-brand :global(img) {
+		width: auto;
+		height: 48px;
+		flex-shrink: 0;
+	}
+	.p-brand span {
+		display: flex;
+		flex-direction: column;
+		line-height: 1.25;
+	}
+	.p-brand strong {
+		font-size: 1.1rem;
+		color: var(--color-primary-dark);
+	}
+	.p-brand small {
+		font-size: 0.76rem;
+		color: var(--color-muted);
+	}
+	.p-nav {
+		display: flex;
+		gap: 2px;
+	}
+	.p-nav a {
+		position: relative;
+		padding: 10px 12px;
+		border-radius: 10px;
+		font-size: 0.92rem;
+		font-weight: 500;
+		white-space: nowrap;
+		transition: background 0.2s, color 0.2s;
+	}
+	.p-nav a:hover {
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+	}
+	.p-nav a.active {
+		color: var(--color-primary);
+		font-weight: 600;
+	}
+	.p-nav a.active::after {
+		content: "";
+		position: absolute;
+		inset: auto 12px 2px;
+		height: 3px;
+		border-radius: 3px;
+		background: linear-gradient(90deg, var(--color-primary), var(--color-accent));
+	}
+	.p-menu {
+		order: 2;
+		display: none;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--color-primary);
+		cursor: pointer;
+	}
+
+	.p-hero {
+		position: relative;
+		display: flex;
+		align-items: center;
+		min-height: clamp(220px, 30vw, 520px);
+		overflow: hidden;
+		background: linear-gradient(90deg, var(--color-primary-dark), #0d6379 34%);
+		color: #fff;
+	}
+	/* the picture fills the right side, so nothing in it sits behind the text */
+	.p-hero-img {
+		position: absolute;
+		inset: 0 0 0 34%;
+	}
+	.p-hero-img :global(img) {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.p-hero-img::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(90deg, #0d6379 0%, rgb(13 99 121 / 70%) 14%, rgb(13 99 121 / 0%) 42%);
+	}
+	.p-hero-text {
+		position: relative;
+		padding-block: 36px;
+	}
+	.p-hero-text p {
+		margin: 0 0 4px;
+		font-size: clamp(1rem, 1.8vw, 1.3rem);
+		font-weight: 500;
+	}
+	.p-hero-text h1 {
+		margin: 0;
+		font-size: clamp(1.6rem, 3.6vw, 2.8rem);
+		font-weight: 700;
+		line-height: 1.3;
+	}
+	.p-hero-text h1 span {
+		display: block;
+	}
+	.p-hero.compact {
+		min-height: clamp(150px, 17vw, 320px);
+	}
+	@media (min-width: 601px) {
+		.p-hero.compact .p-hero-img {
+			left: 56%;
+		}
+		.p-hero.compact h1 {
+			max-width: 66%;
+		}
+		.p-hero.compact {
+			background: linear-gradient(90deg, var(--color-primary-dark), #0d6379 56%);
+		}
+	}
+	.p-hero.compact h1 {
+		font-size: clamp(1.3rem, 2.6vw, 2rem);
+	}
+
+	.p-footer {
+		margin-top: 56px;
+		padding-top: 36px;
+		border-top: 1px solid var(--color-border);
+		background: linear-gradient(180deg, #f3f8fc, #e8f1f8);
+	}
+	.p-foot-main {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 32px;
+	}
+	.p-foot-main :global(img) {
+		width: auto;
+		height: 110px;
+		flex-shrink: 0;
+	}
+	.p-foot-main p {
+		max-width: 620px;
+		margin: 0;
+		padding-left: 32px;
+		border-left: 2px solid rgb(15 111 135 / 25%);
+		font-size: 1.05rem;
+		line-height: 1.8;
+		color: var(--color-primary-dark);
+	}
+	.p-copy {
+		margin: 28px 0 0;
+		padding-block: 16px 24px;
+		border-top: 1px solid rgb(15 111 135 / 12%);
+		text-align: center;
+		font-size: 0.9rem;
+	}
+
+	/* พื้นดำ: no picture behind the title, and the dark logo turns white */
+	:global(html[data-a11y-contrast]) .p-hero-img {
+		display: none;
+	}
+	:global(html[data-a11y-contrast]) .p-brand :global(img),
+	:global(html[data-a11y-contrast]) .p-foot-main :global(img) {
+		filter: brightness(0) invert(1);
+	}
+
+	@media (max-width: 900px) {
+		.p-menu {
+			display: grid;
+		}
+		.p-nav {
+			display: none;
+			order: 3;
+			flex-basis: 100%;
+			flex-direction: column;
+			margin-top: 8px;
+		}
+		.p-header.nav-open .p-nav {
+			display: flex;
+		}
+		.p-nav a {
+			padding: 12px 8px;
+			border-bottom: 1px solid var(--color-border);
+			border-radius: 0;
+		}
+		.p-nav a.active::after {
+			display: none;
+		}
+	}
+	@media (max-width: 600px) {
+		.p-hero-img {
+			inset: 0;
+			opacity: 0.28;
+		}
+		.p-brand small {
+			display: none;
+		}
+		.p-brand {
+			flex: 1 1 0;
+		}
+		.p-foot-main {
+			flex-direction: column;
+			gap: 18px;
+			text-align: center;
+		}
+		.p-foot-main p {
+			padding: 16px 0 0;
+			border-left: 0;
+			border-top: 2px solid rgb(15 111 135 / 25%);
+		}
+	}
+</style>

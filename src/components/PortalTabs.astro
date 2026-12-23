@@ -1,0 +1,135 @@
+---
+/** Menu under the title of a portal page. Items with the same "หมวดเมนู" are gathered in one drop-down. */
+import { DOMAIN_ROOT } from "../utils/base";
+import { groupBy } from "../utils/portal";
+
+interface Props {
+	tabs: { label: string; url: string; group: string }[];
+	path: string;
+	label: string;
+}
+const { tabs, path, label } = Astro.props;
+const here = DOMAIN_ROOT + path.slice(1);
+// a group keeps the place of its first item; items without a group stand alone
+const menu = groupBy(tabs, (t, i) => t.group || `#${i}`).map(([key, items]) => ({ group: key.startsWith("#") ? "" : key, items }));
+const props = (url: string) => ({
+	href: url,
+	class: url === here ? "active" : undefined,
+	"aria-current": url === here ? ("page" as const) : undefined,
+	...(/^https?:/.test(url) ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+});
+---
+
+<nav class="card g-tabs" aria-label={label}>
+	{menu.map(({ group, items }) =>
+		group ? (
+			<details name="g-tabs">
+				<summary class:list={{ active: items.some((t) => t.url === here) }}>{group}</summary>
+				<div class="card">{items.map((t) => <a {...props(t.url)}>{t.label}</a>)}</div>
+			</details>
+		) : (
+			<a {...props(items[0].url)}>{items[0].label}</a>
+		),
+	)}
+</nav>
+
+<script>
+	const drops = [...document.querySelectorAll<HTMLDetailsElement>(".g-tabs details")];
+	document.addEventListener("click", (e) => drops.forEach((d) => !d.contains(e.target as Node) && (d.open = false)));
+	document.addEventListener("keydown", (e) => {
+		const open = e.key === "Escape" && drops.find((d) => d.open);
+		if (!open) return;
+		open.open = false;
+		open.querySelector("summary")?.focus();
+	});
+</script>
+
+<style>
+	.g-tabs {
+		position: relative;
+		z-index: 20;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 4px;
+		margin-top: 24px;
+		padding: 8px;
+		overflow: visible;
+	}
+	a,
+	summary {
+		display: block;
+		padding: 10px 16px;
+		border-radius: 10px;
+		font-size: 0.95rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: background 0.2s, color 0.2s;
+	}
+	summary {
+		list-style: none;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary::after {
+		content: "";
+		display: inline-block;
+		width: 7px;
+		height: 7px;
+		margin: 0 2px 3px 9px;
+		border: solid currentColor;
+		border-width: 0 2px 2px 0;
+		transform: rotate(45deg);
+	}
+	a:hover,
+	summary:hover,
+	details[open] summary {
+		background: var(--color-primary-soft);
+		color: var(--color-primary);
+	}
+	a.active,
+	summary.active {
+		background: var(--color-primary);
+		color: #fff;
+	}
+	:global(html[data-a11y-contrast]) .active {
+		outline: 3px solid var(--hc);
+	}
+	details {
+		position: relative;
+	}
+	details div {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 0;
+		width: max-content;
+		max-width: 340px;
+		padding: 6px;
+		box-shadow: var(--shadow-lg);
+	}
+	details a {
+		font-weight: 500;
+		line-height: 1.5;
+	}
+	@media (max-width: 760px) {
+		.g-tabs {
+			justify-content: flex-start;
+		}
+		a,
+		summary {
+			padding: 8px 12px;
+			font-size: 0.88rem;
+		}
+		details[open] {
+			flex-basis: 100%;
+		}
+		details div {
+			position: static;
+			width: auto;
+			max-width: none;
+			margin-top: 4px;
+			box-shadow: none;
+		}
+	}
+</style>

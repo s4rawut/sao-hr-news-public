@@ -76,13 +76,24 @@ export function ownHistory(value: unknown): HistoryItem[] {
 export function affectedBy(postId: string): HistoryItem[] {
 	let rows: (PostRow & { j: string })[] = [];
 	try {
-		rows = all<PostRow & { j: string }>(
-			`SELECT p.id, p.slug, p.title, p.doc_date, p.published_at, j.value AS j
-			 FROM ec_posts p, json_each(CASE WHEN json_valid(p.status_history) THEN p.status_history ELSE '[]' END) j
-			 WHERE json_extract(j.value, '$.by') = ? AND p.id <> ? AND p.status = 'published' AND p.deleted_at IS NULL`,
-			postId,
+		// documents whose history mentions this id, then the entries that point at it (ids are unique 26-letter codes)
+		const found = all<PostRow & { status_history: string | null }>(
+			`SELECT p.id, p.slug, p.title, p.doc_date, p.published_at, p.status_history
+			 FROM ec_posts p WHERE p.status_history LIKE ? AND p.id <> ? AND p.status = 'published' AND p.deleted_at IS NULL`,
+			`%${postId}%`,
 			postId,
 		);
+		rows = found.flatMap(({ status_history, ...p }) => {
+			let list: unknown;
+			try {
+				list = JSON.parse(status_history ?? "[]");
+			} catch {
+				return [];
+			}
+			return Array.isArray(list)
+				? list.filter((e) => e && typeof e === "object" && (e as { by?: unknown }).by === postId).map((e) => ({ ...p, j: JSON.stringify(e) }))
+				: [];
+		});
 	} catch {
 		return []; // column not there yet (patch not applied)
 	}

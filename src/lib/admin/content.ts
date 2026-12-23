@@ -39,6 +39,8 @@ export interface ListOptions {
 	sort?: string;
 	/** คลังข้อมูล: only entries with this "สถานะเอกสาร" */
 	docStatus?: string;
+	/** only these entries (ผู้ดูแลหน้าเว็บย่อย) */
+	onlyIds?: string[];
 }
 
 export function listEntries(def: CollectionDef, opts: ListOptions = {}) {
@@ -48,6 +50,10 @@ export function listEntries(def: CollectionDef, opts: ListOptions = {}) {
 	if (opts.q) {
 		where.push(`(${ident(tcol)} LIKE ? OR slug LIKE ?)`);
 		params.push(`%${opts.q}%`, `%${opts.q}%`);
+	}
+	if (opts.onlyIds) {
+		where.push(opts.onlyIds.length ? `id IN (${opts.onlyIds.map(() => "?").join(", ")})` : "0 = 1");
+		params.push(...opts.onlyIds);
 	}
 	if (opts.status) {
 		where.push(`status = ?`);
@@ -65,7 +71,7 @@ export function listEntries(def: CollectionDef, opts: ListOptions = {}) {
 	const hasSort = def.fields.some((f) => f.slug === "sort_order");
 	const order =
 		opts.sort === "title"
-			? `${ident(tcol)} COLLATE NOCASE ASC`
+			? `lower(${ident(tcol)}) ASC`
 			: opts.sort === "order" && hasSort
 				? `coalesce(sort_order, 999999) ASC, created_at DESC`
 				: `updated_at DESC`;
@@ -142,7 +148,7 @@ export function loadEntry(def: CollectionDef, id: string | null): EditableEntry 
 		refs[f.slug] = all<{ id: string }>(
 			`SELECT c.id FROM _emdash_content_references r JOIN _emdash_relations rel ON rel.id = r.relation_id AND rel.slug = ?
 			 JOIN ${table(tdef)} c ON coalesce(c.translation_group, c.id) = r.child_group
-			 WHERE r.parent_group = ? ORDER BY r.sort_order`,
+			 WHERE r.parent_group = ? ORDER BY r.sort_order, r.id`,
 			relation,
 			group,
 		).map((r) => r.id);
@@ -233,6 +239,14 @@ function readField(f: FieldDef, form: FormData, before: unknown): unknown {
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
 
+const safeDecode = (s: string) => {
+	try {
+		return decodeURIComponent(s);
+	} catch {
+		return s;
+	}
+};
+
 /** Make a URL slug: Thai and Latin letters and digits, words joined by "-". */
 export function slugify(text: string): string {
 	return (
@@ -245,6 +259,9 @@ export function slugify(text: string): string {
 			.replace(/-+$/g, "") || ulid().toLowerCase()
 	);
 }
+
+/** Addresses on the domain that a portal page must not take. */
+const RESERVED = /^(hrmsao|hr-portal|admin|_emdash|wp-.*|feed|index-php|robots-txt|sitemap.*)$/;
 
 function uniqueSlug(def: CollectionDef, base: string, selfId: string | null): string {
 	let slug = base;
@@ -275,12 +292,16 @@ export function saveEntry(def: CollectionDef, id: string | null, form: FormData,
 	const action = str(form.get("_action")) || "publish";
 	const tcol = titleColumn(def);
 	const wantedSlug = str(form.get("_slug")).trim();
+	// pages on the domain (portal_pages) may have an address of several parts: "activity/กิจกรรม-1"
+	const onDomain = !!def.urlPattern?.startsWith("root:/");
+	const toSlug = (s: string) => (onDomain ? s.normalize("NFC").replace(/^https?:\/\/[^/]+/i, "").split("/").map((p) => (p ? slugify(safeDecode(p)) : "")).filter(Boolean).join("/") : slugify(s));
 	const slugBase =
 		wantedSlug && wantedSlug === existing?.slug
 			? wantedSlug
 			: wantedSlug
-				? slugify(wantedSlug)
+				? toSlug(wantedSlug)
 				: (existing?.slug as string) || slugify(String(values[tcol] ?? ""));
+	if (onDomain && RESERVED.test(slugBase.split("/")[0])) throw new Error(`ที่อยู่ "${slugBase}" สงวนไว้ใช้กับระบบ กรุณาตั้งชื่ออื่น`);
 	const now = nowIso();
 	const status = action === "draft" || action === "unpublish" ? "draft" : "published";
 	const publishedAtInput = str(form.get("_published_at")).trim();
@@ -442,6 +463,6 @@ export function referenceChoices(target: string) {
 	if (!tdef) return [];
 	const tcol = titleColumn(tdef);
 	return all<{ id: string; title: string; status: string }>(
-		`SELECT id, ${ident(tcol)} AS title, status FROM ${table(tdef)} WHERE deleted_at IS NULL ORDER BY ${tdef.fields.some((f) => f.slug === "sort_order") ? "coalesce(sort_order, 999999)," : ""} ${ident(tcol)} COLLATE NOCASE`,
+		`SELECT id, ${ident(tcol)} AS title, status FROM ${table(tdef)} WHERE deleted_at IS NULL ORDER BY ${tdef.fields.some((f) => f.slug === "sort_order") ? "coalesce(sort_order, 999999)," : ""} lower(${ident(tcol)}), id`,
 	);
 }

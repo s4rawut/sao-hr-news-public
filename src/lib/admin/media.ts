@@ -97,7 +97,7 @@ export function listMedia(opts: { q?: string; kind?: string; page?: number; perP
 	const page = Math.max(1, opts.page ?? 1);
 	const total = get<{ n: number }>(`SELECT count(*) n FROM media WHERE ${where.join(" AND ")}`, ...params)!.n;
 	const rows = all<MediaRow>(
-		`SELECT * FROM media WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+		`SELECT * FROM media WHERE ${where.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
 		...params,
 		perPage,
 		(page - 1) * perPage,

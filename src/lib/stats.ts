@@ -10,7 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { all, get, getDb, run } from "./cms/db";
+import { all, get, run, tx } from "./cms/db";
 import { PORTAL_PATH, stripBase } from "../utils/base";
 import { bangkokParts } from "../utils/thai-date";
 
@@ -41,7 +41,7 @@ let ready: boolean | undefined;
 function tablesReady(): boolean {
 	if (ready) return true;
 	try {
-		ready = !!get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_hr_page_views'`);
+		ready = !!get<{ ok: number }>(`SELECT to_regclass('public._hr_page_views') IS NOT NULL AS ok`)?.ok;
 		if (ready) importOldCounter();
 	} catch {
 		ready = false;
@@ -57,8 +57,8 @@ function importOldCounter() {
 	try {
 		if (get(`SELECT 1 FROM _hr_page_views WHERE path = ? LIMIT 1`, SITE)) return;
 		const old = JSON.parse(readFileSync(resolve("./data/visits.json"), "utf8")) as { days?: Record<string, number> };
-		const ins = getDb().prepare(`INSERT OR IGNORE INTO _hr_page_views (day, path, views, visitors) VALUES (?, ?, ?, ?)`);
-		for (const [day, n] of Object.entries(old.days ?? {})) if (/^\d{4}-\d\d-\d\d$/.test(day) && n > 0) ins.run(day, SITE, n, n);
+		for (const [day, n] of Object.entries(old.days ?? {}))
+			if (/^\d{4}-\d\d-\d\d$/.test(day) && n > 0) run(`INSERT OR IGNORE INTO _hr_page_views (day, path, views, visitors) VALUES (?, ?, ?, ?)`, day, SITE, n, n);
 	} catch {
 		/* no old file */
 	}
@@ -70,47 +70,38 @@ export function recordView(rawPath: string, title: string | undefined, vid: stri
 	const path = normalizePath(rawPath);
 	if (!path || !/^[A-Za-z0-9_-]{16,64}$/.test(vid)) return false;
 	const day = bangkokDay();
-	const db = getDb();
 	try {
-		db.exec("BEGIN IMMEDIATE");
-		if (prunedDay !== day) {
-			const y = bangkokDay(new Date(Date.now() - 36 * 3600 * 1000));
-			run(`DELETE FROM _hr_page_seen WHERE day < ?`, y);
-			prunedDay = day;
-		}
-		const used = get<{ n: number }>(`SELECT count(*) n FROM _hr_page_seen WHERE day = ? AND vid = ?`, day, vid)?.n ?? 0;
-		if (used >= MAX_PATHS_PER_VISITOR_DAY) {
-			db.exec("COMMIT");
-			return false;
-		}
-		// the landing page has its own row and is left out of the สบท. site's totals
-		for (const p of path === PORTAL_PATH ? [path] : [path, SITE]) {
-			const isNew = Number(run(`INSERT OR IGNORE INTO _hr_page_seen (day, path, vid) VALUES (?, ?, ?)`, day, p, vid).changes) > 0;
-			run(
-				`INSERT INTO _hr_page_views (day, path, views, visitors) VALUES (?, ?, 1, ?)
-				 ON CONFLICT (day, path) DO UPDATE SET views = views + 1, visitors = visitors + excluded.visitors`,
-				day,
-				p,
-				isNew ? 1 : 0,
-			);
-		}
-		const t = String(title ?? "").trim().slice(0, 200);
-		if (t) {
-			run(
-				`INSERT INTO _hr_page_titles (path, title, updated_at) VALUES (?, ?, datetime('now'))
-				 ON CONFLICT (path) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
-				path,
-				t,
-			);
-		}
-		db.exec("COMMIT");
-		return true;
+		return tx(() => {
+			if (prunedDay !== day) {
+				const y = bangkokDay(new Date(Date.now() - 36 * 3600 * 1000));
+				run(`DELETE FROM _hr_page_seen WHERE day < ?`, y);
+				prunedDay = day;
+			}
+			const used = get<{ n: number }>(`SELECT count(*) AS n FROM _hr_page_seen WHERE day = ? AND vid = ?`, day, vid)?.n ?? 0;
+			if (used >= MAX_PATHS_PER_VISITOR_DAY) return false;
+			// the landing page and its pages have their own rows and are left out of the สบท. site's totals
+			for (const p of path === PORTAL_PATH || path.startsWith(`${PORTAL_PATH}/`) ? [path] : [path, SITE]) {
+				const isNew = run(`INSERT OR IGNORE INTO _hr_page_seen (day, path, vid) VALUES (?, ?, ?)`, day, p, vid).changes > 0;
+				run(
+					`INSERT INTO _hr_page_views (day, path, views, visitors) VALUES (?, ?, 1, ?)
+					 ON CONFLICT (day, path) DO UPDATE SET views = _hr_page_views.views + 1, visitors = _hr_page_views.visitors + excluded.visitors`,
+					day,
+					p,
+					isNew ? 1 : 0,
+				);
+			}
+			const t = String(title ?? "").trim().slice(0, 200);
+			if (t) {
+				run(
+					`INSERT INTO _hr_page_titles (path, title, updated_at) VALUES (?, ?, datetime('now'))
+					 ON CONFLICT (path) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
+					path,
+					t,
+				);
+			}
+			return true;
+		});
 	} catch {
-		try {
-			db.exec("ROLLBACK");
-		} catch {
-			/* not in a transaction */
-		}
 		return false;
 	}
 }
@@ -120,9 +111,9 @@ export function siteTotals(): { today: number; month: number; total: number } {
 	if (!tablesReady()) return { today: 0, month: 0, total: 0 };
 	const day = bangkokDay();
 	const r = get<{ today: number; month: number; total: number }>(
-		`SELECT coalesce(sum(CASE WHEN day = ? THEN visitors END), 0) today,
-		        coalesce(sum(CASE WHEN substr(day, 1, 7) = ? THEN visitors END), 0) month,
-		        coalesce(sum(visitors), 0) total
+		`SELECT coalesce(sum(CASE WHEN day = ? THEN visitors END), 0) AS today,
+		        coalesce(sum(CASE WHEN substr(day, 1, 7) = ? THEN visitors END), 0) AS month,
+		        coalesce(sum(visitors), 0) AS total
 		 FROM _hr_page_views WHERE path = ?`,
 		day,
 		day.slice(0, 7),
@@ -138,7 +129,7 @@ export function pageTotals(path: string): { visitors: number; views: number } {
 	if (!p) return { visitors: 0, views: 0 };
 	return (
 		get<{ visitors: number; views: number }>(
-			`SELECT coalesce(sum(visitors), 0) visitors, coalesce(sum(views), 0) views FROM _hr_page_views WHERE path = ?`,
+			`SELECT coalesce(sum(visitors), 0) AS visitors, coalesce(sum(views), 0) AS views FROM _hr_page_views WHERE path = ?`,
 			p,
 		) ?? { visitors: 0, views: 0 }
 	);
@@ -155,7 +146,7 @@ export function siteSeries(period: Period, from: string, to: string): SeriesRow[
 	if (!tablesReady()) return [];
 	const len = period === "day" ? 10 : period === "month" ? 7 : 4;
 	return all<SeriesRow>(
-		`SELECT substr(day, 1, ${len}) key, sum(visitors) visitors, sum(views) views
+		`SELECT substr(day, 1, ${len}) AS key, sum(visitors) AS visitors, sum(views) AS views
 		 FROM _hr_page_views WHERE path = ? AND day BETWEEN ? AND ? GROUP BY key ORDER BY key`,
 		SITE,
 		from,
@@ -167,10 +158,10 @@ export function siteSeries(period: Period, from: string, to: string): SeriesRow[
 export function pageRows(from: string, to: string): PageRow[] {
 	if (!tablesReady()) return [];
 	return all<{ path: string; title: string | null; visitors: number; views: number }>(
-		`SELECT v.path, t.title, sum(v.visitors) visitors, sum(v.views) views
+		`SELECT v.path, max(t.title) AS title, sum(v.visitors) AS visitors, sum(v.views) AS views
 		 FROM _hr_page_views v LEFT JOIN _hr_page_titles t ON t.path = v.path
 		 WHERE v.path <> ? AND v.day BETWEEN ? AND ?
-		 GROUP BY v.path ORDER BY visitors DESC, views DESC`,
+		 GROUP BY v.path ORDER BY visitors DESC, views DESC, v.path`,
 		SITE,
 		from,
 		to,
@@ -179,7 +170,7 @@ export function pageRows(from: string, to: string): PageRow[] {
 
 /** The menu / part of the site a path belongs to. */
 const SECTIONS: [RegExp, string][] = [
-	[/^\/hr-portal$/, "หน้าแรก HR SAO (หน้ารวม)"],
+	[/^\/hr-portal(\/|$)/, "หน้าแรก HR SAO (หน้ารวม)"],
 	[/^\/$/, "หน้าแรก"],
 	[/^\/(posts|category|tag)(\/|$)/, "คลังข้อมูล"],
 	[/^\/recruitments(\/|$)/, "ข่าวรับสมัครสอบ"],

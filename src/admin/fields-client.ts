@@ -345,12 +345,31 @@ function initRepeater(root: HTMLElement) {
 		input.value = JSON.stringify(items);
 		input.dispatchEvent(new Event("change", { bubbles: true }));
 	};
+	// in a list of more than 3 rows each row is one line until opened
+	const opened = new WeakSet<object>(items.length > 3 ? [] : items);
+	const summary = (item: Record<string, unknown>) =>
+		subs.filter((s) => ["string", "text", "select"].includes(s.type)).map((s) => String(item[s.slug] ?? "").trim()).find(Boolean) ??
+		subs.map((s) => (item[s.slug] as Media | null)?.filename).find(Boolean) ?? "";
 	const render = () => {
 		list.innerHTML = "";
 		const dates: HTMLElement[] = [];
 		items.forEach((item, i) => {
 			const box = h("div", { class: "rep-item" });
-			const head = h("div", { class: "rep-head" }, h("span", { text: `รายการที่ ${i + 1}` }));
+			const head = h("div", { class: "rep-head" });
+			const toggle = h("button", { type: "button", class: "rep-toggle" }) as HTMLButtonElement;
+			const drawHead = () => {
+				const isOpen = opened.has(item);
+				const text = isOpen ? "" : summary(item);
+				toggle.textContent = `${isOpen ? "▾" : "▸"} รายการที่ ${i + 1}${text ? ` — ${text}` : ""}`;
+				toggle.setAttribute("aria-expanded", String(isOpen));
+				box.classList.toggle("closed", !isOpen);
+			};
+			toggle.addEventListener("click", () => {
+				if (!opened.delete(item)) opened.add(item);
+				drawHead();
+			});
+			head.append(toggle);
+			drawHead();
 			const btn = (label: string, fn: () => void, disabled = false, danger = false) => {
 				const b = h("button", { type: "button", class: `btn sm ${danger ? "danger" : "ghost"}`, text: label });
 				b.disabled = disabled;
@@ -479,7 +498,9 @@ function initRepeater(root: HTMLElement) {
 		dates.forEach((d) => initThaiDates(d));
 	};
 	root.querySelector("[data-add]")!.addEventListener("click", () => {
-		items.push({});
+		const item = {};
+		items.push(item);
+		opened.add(item);
 		save();
 		render();
 	});
@@ -578,9 +599,16 @@ function specialHtml(b: Block) {
 	if (b._type === "image") {
 		const a = (b.asset ?? {}) as Record<string, any>;
 		const src = a.meta?.storageKey ? withBase(`/_emdash/api/media/file/${a.meta.storageKey}`) : (a.url ?? a.src ?? "");
-		return `<figure contenteditable="false" data-pt="${data}"><img src="${escHtml(src)}" alt=""><figcaption>${escHtml(String(b.alt ?? ""))}</figcaption></figure>`;
+		return `<figure contenteditable="false" data-pt="${data}"><img src="${escHtml(src)}" alt=""><figcaption>${escHtml(String(b.alt ?? ""))}${b.link ? ` 🔗 ${escHtml(String(b.link))}` : ""}</figcaption></figure>`;
 	}
 	if (b._type === "file") return `<div class="rte-file" contenteditable="false" data-pt="${data}">📎 ${escHtml(String(b.filename ?? b.url ?? "ไฟล์"))}</div>`;
+	if (b._type === "table") {
+		const rows = (Array.isArray(b.rows) ? b.rows : []) as unknown[][];
+		const cells = (r: unknown[], tag: string) => `<tr>${r.map((c) => `<${tag}>${escHtml(String(c ?? ""))}</${tag}>`).join("")}</tr>`;
+		return `<div class="rte-file rte-table" contenteditable="false" data-pt="${data}"><span>▦ ตาราง ${rows.length} แถว — คลิกเพื่อแก้</span><table>${rows.slice(0, 6).map((r, i) => cells(Array.isArray(r) ? r : [], i === 0 && b.head ? "th" : "td")).join("")}</table>${rows.length > 6 ? "<span>…</span>" : ""}</div>`;
+	}
+	if (b._type === "embed") return `<div class="rte-file" contenteditable="false" data-pt="${data}">🖥 สื่อฝังจากเว็บอื่น: ${escHtml(String(b.title || b.url || ""))}</div>`;
+	if (b._type === "video") return `<div class="rte-file" contenteditable="false" data-pt="${data}">🎞 วิดีโอ: ${escHtml(String(b.url ?? "").split("/").pop() ?? "")}</div>`;
 	return `<div class="rte-file" contenteditable="false" data-pt="${data}">[${escHtml(b._type)}]</div>`;
 }
 
@@ -766,13 +794,105 @@ function initRte(root: HTMLElement) {
 			sync();
 		}),
 	);
-	// click a picture or file in the editor to remove it
-	body.addEventListener("click", (e) => {
-		const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pt]");
-		if (el && confirm("เอารายการนี้ออกจากเนื้อหา?")) {
-			el.remove();
+	// a table or something from another site: added empty, then filled in the dialog
+	root.querySelectorAll<HTMLButtonElement>("[data-new]").forEach((b) =>
+		b.addEventListener("click", async () => {
+			const sel = window.getSelection();
+			const range = sel && sel.rangeCount && body.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+			const fresh: Block = b.dataset.new === "table" ? { _type: "table", _key: key(), head: true, rows: [["หัวข้อ 1", "หัวข้อ 2"], ["", ""]] } : { _type: "embed", _key: key(), url: "", title: "" };
+			const block = await editBlock(fresh, true);
+			if (!block) return;
+			const holder = document.createElement("div");
+			holder.innerHTML = specialHtml(block);
+			const node = holder.firstElementChild!;
+			let anchor: Node | null = range?.startContainer ?? null;
+			while (anchor && anchor.parentNode !== body) anchor = anchor.parentNode;
+			if (anchor) anchor.parentNode!.insertBefore(node, anchor.nextSibling);
+			else body.append(node);
+			if (!node.nextSibling) body.append(Object.assign(document.createElement("p"), { innerHTML: "<br>" }));
 			sync();
+		}),
+	);
+	// click a picture, file, table … in the editor to change or remove it
+	body.addEventListener("click", async (e) => {
+		const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pt]");
+		if (!el) return;
+		let block: Block;
+		try {
+			block = JSON.parse(el.dataset.pt!);
+		} catch {
+			return;
 		}
+		const next = await editBlock(block, false);
+		if (next === undefined) return;
+		if (next === null) el.remove();
+		else {
+			const holder = document.createElement("div");
+			holder.innerHTML = specialHtml(next);
+			el.replaceWith(holder.firstElementChild!);
+		}
+		sync();
+	});
+}
+
+/* ===================== editing one picture / table / embedded item ===================== */
+
+/**
+ * Dialog for a non-text item of the rich text. Resolves to the changed item, null to remove it,
+ * or undefined when cancelled.
+ */
+function editBlock(b: Block, isNew: boolean): Promise<Block | null | undefined> {
+	const d = h("dialog", { class: "adm-dialog rte-dialog" }) as HTMLDialogElement;
+	const field = (label: string, input: HTMLElement, help = "") => h("div", { class: "field" }, h("label", { text: label }), input, ...(help ? [h("p", { class: "help", text: help })] : []));
+	const text = (v: unknown, type = "text") => Object.assign(h("input", { type }) as HTMLInputElement, { value: v == null ? "" : String(v) });
+	const area = (v: string, rows = 8) => Object.assign(h("textarea", { rows: String(rows) }) as HTMLTextAreaElement, { value: v });
+	const form = h("form", { method: "dialog" });
+	let read: () => Block;
+	const t = b._type;
+	if (t === "image") {
+		const alt = text(b.alt), link = text(b.link);
+		form.append(field("คำอธิบายรูป (สำหรับผู้พิการทางสายตา)", alt), field("ลิงก์เมื่อคลิกรูป (เว้นว่างได้)", link, "เช่น https://… หรือไฟล์ PDF"));
+		read = () => ({ ...b, alt: alt.value.trim(), link: link.value.trim() || undefined });
+	} else if (t === "file") {
+		const name = text(b.filename);
+		form.append(field("ชื่อไฟล์ที่แสดง", name));
+		read = () => ({ ...b, filename: name.value.trim() || b.filename });
+	} else if (t === "table") {
+		const rows = (Array.isArray(b.rows) ? b.rows : []) as unknown[][];
+		const box = area(rows.map((r) => (Array.isArray(r) ? r : []).map((c) => String(c ?? "").replace(/\n/g, " ")).join(" | ")).join("\n"), 12);
+		const head = h("input", { type: "checkbox" }) as HTMLInputElement;
+		head.checked = !!b.head;
+		form.append(field("ตาราง: บรรทัดละหนึ่งแถว คั่นช่องด้วย |", box, "เช่น  ลำดับ | ชื่อ | เบอร์โทร"), h("label", { class: "check" }, head, "แถวแรกเป็นหัวตาราง"));
+		read = () => ({ ...b, head: head.checked, rows: box.value.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split("|").map((c) => c.trim())) });
+	} else if (t === "embed" || t === "video") {
+		const url = area(String(b.url ?? ""), 3), title = text(b.title), height = text(b.height, "number");
+		form.append(
+			field(t === "video" ? "ลิงก์ไฟล์วิดีโอ (.mp4)" : "ลิงก์แบบฝัง หรือวางโค้ด <iframe> ทั้งหมด", url, "Google Calendar, Canva, YouTube, Google Forms, Looker Studio ฯลฯ ใช้ได้เฉพาะ https"),
+			...(t === "embed" ? [field("ชื่อ", title), field("ความสูง (พิกเซล เว้นว่าง = สัดส่วน 16:9)", height)] : []),
+		);
+		read = () => {
+			const v = url.value.trim();
+			const isVideo = /\.(mp4|webm|m4v)(\?|$)/i.test(v) && !/<iframe/i.test(v);
+			return isVideo ? { _type: "video", _key: b._key, url: v } : { _type: "embed", _key: b._key, url: v, title: title.value.trim(), height: height.value ? Number(height.value) : undefined };
+		};
+	} else {
+		read = () => b;
+	}
+	const actions = h("div", { class: "rte-dialog-actions" });
+	const ok = h("button", { type: "submit", class: "btn primary", value: "ok", text: isNew ? "เพิ่ม" : "บันทึก" });
+	const cancel = h("button", { type: "submit", class: "btn", value: "cancel", text: "ยกเลิก" });
+	actions.append(ok, cancel);
+	if (!isNew) actions.append(h("button", { type: "submit", class: "btn danger", value: "remove", text: "เอาออกจากเนื้อหา", style: "margin-left:auto" }));
+	form.append(actions);
+	d.append(h("h3", { text: isNew ? "เพิ่ม" : "แก้ไข" }), form);
+	document.body.append(d);
+	return new Promise((resolve) => {
+		d.addEventListener("close", () => {
+			const v = d.returnValue;
+			d.remove();
+			resolve(v === "ok" ? read() : v === "remove" ? null : undefined);
+		});
+		d.showModal();
 	});
 }
 

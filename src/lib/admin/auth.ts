@@ -6,17 +6,18 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { AstroCookies } from "astro";
 import { get, nowIso, run, ulid } from "../cms/db";
-import { BASE } from "../../utils/base";
+import { cookiePath } from "../../utils/base";
 
-export const ROLES = { CONTRIBUTOR: 20, AUTHOR: 30, EDITOR: 40, ADMIN: 50 } as const;
+export const ROLES = { CONTRIBUTOR: 20, PAGE_EDITOR: 25, AUTHOR: 30, EDITOR: 40, ADMIN: 50 } as const;
 export const ROLE_LABELS: Record<number, string> = {
 	50: "ผู้ดูแลระบบ (แก้ได้ทุกอย่าง จัดการผู้ใช้ได้)",
 	40: "บรรณาธิการ (แก้เนื้อหา สื่อ เมนู หมวดหมู่ได้ทั้งหมด)",
 	30: "ผู้เขียน (เพิ่มและแก้เนื้อหาได้)",
+	25: "ผู้ดูแลหน้าเว็บย่อย (แก้และเผยแพร่ได้เฉพาะหน้า hr-sao.audit.go.th/… ที่ได้รับมอบหมาย)",
 	20: "ผู้ร่วมเขียน (แก้เนื้อหาเป็นฉบับร่าง)",
 };
 export const roleName = (role: number) =>
-	role >= 50 ? "ผู้ดูแลระบบ" : role >= 40 ? "บรรณาธิการ" : role >= 30 ? "ผู้เขียน" : role >= 20 ? "ผู้ร่วมเขียน" : "ผู้อ่าน";
+	role === 25 ? "ผู้ดูแลหน้าเว็บย่อย" : role >= 50 ? "ผู้ดูแลระบบ" : role >= 40 ? "บรรณาธิการ" : role >= 30 ? "ผู้เขียน" : role >= 20 ? "ผู้ร่วมเขียน" : "ผู้อ่าน";
 
 export interface AdminUser {
 	id: string;
@@ -119,20 +120,20 @@ function sessionSecret(): Buffer {
 	return Buffer.from(JSON.parse(read()!.value), "base64");
 }
 
-const sign = (payload: string) => createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+export const sign = (payload: string) => createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
 /** Changes when the password changes, so old sessions end after a password change or reset. */
-const passwordStamp = (hash: string | null) => createHash("sha256").update(hash ?? "none").digest("base64url").slice(0, 12);
+export const passwordStamp = (hash: string | null) => createHash("sha256").update(hash ?? "none").digest("base64url").slice(0, 12);
 
 export function createSession(cookies: AstroCookies, userId: string, secure: boolean) {
 	const u = get<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE id = ?`, userId);
 	const exp = Date.now() + SESSION_DAYS * 86_400_000;
 	const payload = `${userId}.${exp}.${passwordStamp(u?.password_hash ?? null)}`;
-	cookies.set(SESSION_COOKIE, `${payload}.${sign(payload)}`, { path: BASE, httpOnly: true, sameSite: "lax", secure, maxAge: SESSION_DAYS * 86_400 });
+	cookies.set(SESSION_COOKIE, `${payload}.${sign(payload)}`, { path: cookiePath(), httpOnly: true, sameSite: "lax", secure, maxAge: SESSION_DAYS * 86_400 });
 	run(`UPDATE users SET updated_at = ? WHERE id = ?`, nowIso(), userId);
 }
 
 export function clearSession(cookies: AstroCookies) {
-	cookies.delete(SESSION_COOKIE, { path: BASE });
+	cookies.delete(SESSION_COOKIE, { path: cookiePath() });
 }
 
 export function currentUser(cookies: AstroCookies): AdminUser | null {

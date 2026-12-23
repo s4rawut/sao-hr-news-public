@@ -5,18 +5,23 @@ import { collectionLabel, SINGLETONS } from "../../../../admin/nav";
 import { getCollectionDef } from "../../../../lib/cms/schema";
 import { docStatusOptions, duplicateEntry, listEntries, purgeEntry, restoreEntry, setDocStatus, trashEntry } from "../../../../lib/admin/content";
 import { audit } from "../../../../lib/admin/auth";
+import { editablePageIds, isPageEditor } from "../../../../lib/admin/page-editors";
+import { DOMAIN_ROOT } from "../../../../utils/base";
 import { setFlash, thaiDateTime } from "../../../../admin/flash";
 
 const def = getCollectionDef(Astro.params.collection ?? "");
 if (!def) return new Response("ไม่พบหมวดนี้", { status: 404 });
 const user = Astro.locals.user!;
 const base = `/admin/c/${def.slug}`;
+const pageEditor = isPageEditor(user);
+const onDomain = !!def.urlPattern?.startsWith("root:/");
 
 if (Astro.request.method === "POST") {
 	const form = await Astro.request.formData();
 	const id = String(form.get("id") ?? "");
 	const action = String(form.get("_action"));
 	try {
+		if (pageEditor && action !== "doc_status") throw new Error("ไม่มีสิทธิ์");
 		if (action === "trash") {
 			trashEntry(def, id);
 			setFlash(Astro.cookies, "ok", "ย้ายไปถังขยะแล้ว (กู้คืนได้)");
@@ -51,7 +56,7 @@ const page = Number(Astro.url.searchParams.get("page") ?? 1);
 // คลังข้อมูล: "สถานะเอกสาร" column (change it right in the list) and filter
 const docOptions = docStatusOptions(def);
 const docStatus = docOptions.includes(Astro.url.searchParams.get("doc") ?? "") ? Astro.url.searchParams.get("doc")! : "";
-const list = listEntries(def, { q, status, trash, page, sort, docStatus });
+const list = listEntries(def, { q, status, trash, page, sort, docStatus, onlyIds: pageEditor ? editablePageIds(user.id) : undefined });
 if (SINGLETONS.has(def.slug) && !trash && list.total === 1 && !q) return Astro.redirect(`${base}/${list.rows[0].id}`, 302);
 const label = collectionLabel(def);
 const hasSort = def.fields.some((f) => f.slug === "sort_order");
@@ -61,13 +66,13 @@ const qs = (o: Record<string, string | number>) => {
 };
 ---
 
-<AdminLayout title={label} active={`c:${def.slug}`} subtitle={def.description ?? undefined}>
-	<a slot="actions" class="btn primary" href={`${base}/new`}><AdminIcon name="plus" size={16} /> เพิ่มใหม่</a>
+<AdminLayout title={label} active={`c:${def.slug}`} subtitle={pageEditor ? "หน้าที่ได้รับมอบหมายให้ดูแล กดชื่อหน้าเพื่อแก้ไข แล้วกด \"เผยแพร่\" เพื่อให้แสดงบนเว็บ" : (def.description ?? undefined)}>
+	{!pageEditor && <a slot="actions" class="btn primary" href={`${base}/new`}><AdminIcon name="plus" size={16} /> {onDomain ? "สร้างหน้าใหม่" : "เพิ่มใหม่"}</a>}
 
-	<nav class="tabs-line">
+	{!pageEditor && <nav class="tabs-line">
 		<a href={base} class:list={{ active: !trash }}>ทั้งหมด</a>
 		<a href={`${base}?view=trash`} class:list={{ active: trash }}><AdminIcon name="trash" size={14} /> ถังขยะ</a>
-	</nav>
+	</nav>}
 
 	<div class="toolbar">
 		<form method="get">
@@ -110,7 +115,10 @@ const qs = (o: Record<string, string | number>) => {
 							<tr>
 								<td class="title-cell">
 									<a href={`${base}/${r.id}`}>{String(r._title || "(ไม่มีชื่อ)")}</a>
-									{r.slug && <div class="muted small">{String(r.slug)}</div>}
+									{r.slug && !onDomain && <div class="muted small">{String(r.slug)}</div>}
+									{r.slug && onDomain && (
+										<a class="muted small domain-link" href={DOMAIN_ROOT + String(r.slug).split("/").map(encodeURIComponent).join("/") + "/"} target="_blank" rel="noopener">hr-sao.audit.go.th/{String(r.slug)}/ ↗</a>
+									)}
 								</td>
 								<td>
 									<span class:list={["badge", r.status === "published" ? "published" : "draft"]}>{r.status === "published" ? "เผยแพร่" : "ฉบับร่าง"}</span>

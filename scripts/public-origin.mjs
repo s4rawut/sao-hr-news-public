@@ -22,6 +22,8 @@ const isLocalOrIp = (host) => {
 
 const BASE = "/hrmsao";
 const BASE_HEADER = "x-hr-base";
+// the สบท. site's own domain: plain paths, no /hrmsao
+const SITE_HOST = "dev-hr-sao.audit.go.th";
 
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, req, ...rest) {
@@ -35,11 +37,15 @@ http.Server.prototype.emit = function (event, req, ...rest) {
 			h["x-forwarded-proto"] = fallback.protocol.replace(":", "");
 		}
 		delete h[BASE_HEADER]; // never taken from outside
+		if ((first(h["x-forwarded-host"]) || h.host || "").replace(/:\d+$/, "").toLowerCase() === SITE_HOST) {
+			h[BASE_HEADER] = "site";
+			return emit.call(this, event, req, ...rest);
+		}
 		const url = req.url ?? "/";
-		const rest = url.startsWith(BASE) ? url.slice(BASE.length) : null;
-		if (rest !== null && /^([/?#]|$)/.test(rest)) {
-			h[BASE_HEADER] = rest.startsWith("/") ? "1" : "bare";
-			req.url = "/" + rest.replace(/^\/+/, "");
+		const tail = url.startsWith(BASE) ? url.slice(BASE.length) : null;
+		if (tail !== null && /^([/?#]|$)/.test(tail)) {
+			h[BASE_HEADER] = tail.startsWith("/") ? "1" : "bare";
+			req.url = "/" + tail.replace(/^\/+/, "");
 		} else if (first(h["x-forwarded-prefix"])?.replace(/\/+$/, "") === BASE) {
 			h[BASE_HEADER] = "1";
 		}

@@ -1,4 +1,5 @@
-# HR SAO website (Astro + EmDash, Node.js, SQLite) — one container, data kept in the /data volume.
+# HR SAO website (Astro, Node.js, PostgreSQL) — the site container; uploaded files in the /data volume,
+# the database in PostgreSQL (DATABASE_URL, see docker-compose.yml) or built in (/data/pgdata).
 FROM node:22-bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -33,7 +34,7 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown node
 	&& mkdir -p /app/node_modules/.astro && rm -rf /app/node_modules/.astro/sessions \
 	&& ln -s /data/sessions /app/node_modules/.astro/sessions
 USER node
-# the app reads ./data.db, ./uploads and ./data relative to the working directory
+# the app reads ./uploads, ./data, ./pgdata (and the old ./data.db once) relative to the working directory
 WORKDIR /data
 VOLUME /data
 EXPOSE 4321
